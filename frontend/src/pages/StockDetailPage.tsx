@@ -225,7 +225,7 @@ export default function StockDetailPage() {
   return (
     <div className="page-stack">
       <div className="back-row">
-        <Link to="/dashboard" className="button ghost small"><ArrowLeft size={15} /> Dashboard</Link>
+            <Link to="/dashboard" className="button ghost small"><ArrowLeft size={15} /> Equity Portfolio</Link>
         <span className="muted">NSE/BSE · evidence-linked research</span>
       </div>
       <ErrorBanner message={error} />

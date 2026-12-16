@@ -1,5 +1,11 @@
 {
   "description": "Deterministic golden cases for financial ratios, risk classification, news classification, recommendations, scheme suitability, RAG sectioning/citations and guardrails. LLM language quality is intentionally not scored deterministically.",
+  "version": "1.1",
+  "curation": "Hand-curated by the project author from the product's deterministic financial rules, Indian-market scenarios and safety policies. Expected labels are fixed by domain rules (PBKDF2/risk math, ratio formulas, news sentiment keywords, recommendation scoring, scheme suitability, RAG sections/citations, data freshness and trade/guarantee guardrails).",
+  "labeling": "Each case has an explicit expected output or expected assertion (category, classification, score/ratio values, citation fields, blocked flag). Labels are reviewed against the rule implementations; no generative model is used as the judge.",
+  "total_cases": 29,
+  "total_cases_with_hallucination_checks": 31,
+  "total_assertions": 62,
   "risk_cases": [
     {
       "name": "young_high_tolerance_high_capacity",

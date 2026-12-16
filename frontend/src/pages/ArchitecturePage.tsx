@@ -57,6 +57,19 @@ interface SystemStatus {
     llm_provider: string;
   };
   features: Record<string, unknown>;
+  observability?: {
+    provider: string;
+    enabled: boolean;
+    project: string;
+    traces: string[];
+    evaluation?: {
+      framework: string;
+      dataset: string;
+      experiment: string;
+      golden_cases: number;
+      golden_assertions: number;
+    };
+  };
   checked_at: string;
 }
 
@@ -65,13 +78,13 @@ const STAGES = [
     icon: Globe2,
     title: "React client",
     caption: "Presentation & interaction",
-    items: ["Vite + React 19 + TypeScript", "Auth context & protected routes", "Dashboard, portfolio, stock, chat", "Floating stock-aware advisor"],
+    items: ["Vite + React 19 + TypeScript", "Auth, password reset & protected routes", "Financial Health first, Portfolio Import, Equity Portfolio, Mutual Funds Portfolio", "Floating stock-aware advisor"],
   },
   {
     icon: Server,
     title: "FastAPI boundary",
     caption: "Authentication & contracts",
-    items: ["JWT auth + PBKDF2", "Pydantic validation", "Rate limiting + security headers", "REST routers + OpenAPI"],
+    items: ["JWT auth + PBKDF2 + password reset", "Pydantic validation", "Rate limiting + security headers", "21 REST routers + OpenAPI"],
   },
   {
     icon: Boxes,
@@ -89,7 +102,7 @@ const STAGES = [
     icon: Database,
     title: "Evidence & storage",
     caption: "Sources, cache and state",
-    items: ["Yahoo Finance adapter", "SQLite + ChromaDB hybrid AgenticRAG", "LangGraph 19-tool agent + specialist roles", "Gemini → Groq → OpenRouter fallback + MCP bridge"],
+    items: ["Render web service + GitHub auto-deploy", "SQLite + ChromaDB hybrid AgenticRAG", "LangGraph 19-tool agent + specialist roles", "LangSmith tracing + Gemini → Groq → OpenRouter fallback + MCP bridge"],
   },
 ];
 
@@ -208,24 +221,26 @@ const LLM_TOOL_GROUPS = [
 ];
 
 const ASSESSMENT_DOMAINS = [
-  { id: "01", title: "Executive architecture overview", finding: "Modular monolith: React/Vite SPA → FastAPI → deterministic domain services → SQLite/Chroma/local files. LLMs are optional grounded call sites with deterministic fallbacks; single-host local state is the main enterprise constraint.", evidence: "main.py, config.py, db.py, requirements.txt, services/*" },
-  { id: "02", title: "High-level architecture", finding: "One API boundary and one browser client. SPA is served by FastAPI in build mode or Vite dev proxy. No container/IaC/deployment manifests are implemented yet.", evidence: "main.py SPAStaticFiles, vite.config.ts, start.ps1" },
-  { id: "03", title: "Detailed component architecture", finding: "20 routers delegate to domain services; agents receive conn + authenticated user_id; Chroma is optional and report files/caches are local. Dependencies are explicit Python imports plus SQLite/file access.", evidence: "routers/*, services/*, agents/*, db.py" },
+  { id: "01", title: "Executive architecture overview", finding: "Modular monolith: React/Vite SPA → FastAPI → deterministic domain services → SQLite/Chroma/local files, deployed as a Render web service with GitHub auto-deploy and /api/health checks. LLMs are optional grounded call sites with deterministic fallbacks; LangSmith traces agent, tool, LLM and RAG runs; Render free-instance local state is the main scale constraint.", evidence: "main.py, config.py, db.py, requirements.txt, services/*, render deployment" },
+  { id: "02", title: "High-level architecture", finding: "One API boundary and one browser client. FastAPI serves the Vite production build through SPAStaticFiles on Render; Vite dev proxy remains for local development. Deployments auto-run from GitHub main with build + health checks.", evidence: "main.py SPAStaticFiles, vite.config.ts, start.ps1, Render service" },
+  { id: "03", title: "Detailed component architecture", finding: "21 routers (including auth, password reset, wealth, broker import, mutual funds, properties, assets, insurance, loans, retirement, long-term, chat, system, MCP) delegate to domain services; agents receive conn + authenticated user_id; Chroma is optional and report files/caches are local.", evidence: "routers/*, services/*, agents/*, db.py" },
   { id: "04", title: "End-to-end workflow", finding: "Endpoint choice selects deterministic service vs chat/AgenticRAG. Advisory graph runs guard → plan → conditional tools → compose; reports ask runs plan → retrieve → verify → synthesise/cite. Error paths degrade to labelled fallbacks.", evidence: "advisory.py, agentic_rag.py, routers/chat.py, reports.py" },
   { id: "05", title: "Agentic AI architecture", finding: "Centralized LangGraph advisory agent with 19 shared tools, deterministic specialist role routing, MCP JSON-RPC tool bridge and hybrid AgenticRAG; no uncontrolled multi-agent mesh. State uses MemorySaver + SQLite history; human approval exists only as UI confirmations.", evidence: "agents/advisory.py, agents/team.py, agents/tool_runtime.py, routers/mcp.py, agentic_rag.py" },
   { id: "06", title: "LLM integration architecture", finding: "Central llm.py provider chain (Gemini → Groq → OpenRouter → OpenAI-compatible), 45s HTTP timeout, retries/cooldown/fallback, no streaming/token budgets. Embeddings are local hashed 384-dim vectors, not an external embedding model.", evidence: "agents/llm.py, vector_store.py, config.py" },
   { id: "07", title: "Tools, APIs & integrations", finding: "19 user-scoped advisory tools wrap deterministic services/AgenticRAG and are exposed through both LangGraph and MCP JSON-RPC; external providers include yfinance, optional Alpha Vantage, MFAPI, gold/FX APIs and allowlisted report hosts. Alpha Vantage/Chroma/report downloads are optional/disabled by default.", evidence: "tool_runtime.py, advisory.py TOOL_DEFINITIONS, routers/mcp.py, requirements.txt, services/*" },
   { id: "08", title: "RAG & knowledge management", finding: "AgenticRAG ingests manifest/uploaded PDFs with %PDF/hash/host checks, 1200-char overlap-180 chunks, section tags, Chroma upsert plus keyword retrieval; hybrid vector+keyword fusion and lexical reranking with latest-FY priority; citations include symbol/FY/page/section.", evidence: "reports.py, agentic_rag.py, vector_store.py" },
-  { id: "09", title: "Data flow & state management", finding: "SQLite stores domain/chat/report/audit state; local directories store PDFs/statements/caches; in-memory caches/MemorySaver are process-local. Cross-module duplicates (e.g., insurance investment vs other assets) are warned in UI/notes but not universally enforced.", evidence: "db.py, services, agents, wealth.py" },
+  { id: "09", title: "Data flow & state management", finding: "SQLite stores domain/chat/report/audit state and hashed single-use password-reset tokens; local directories store PDFs/statements/caches; in-memory caches/MemorySaver are process-local and the Render free instance disk is ephemeral. Cross-module duplicates (e.g., insurance investment vs other assets) are warned in UI/notes but not universally enforced.", evidence: "db.py, services, agents, wealth.py" },
   { id: "10", title: "End-to-end connectivity matrix", finding: "Browser→API REST/JWT; API→SQLite; agent tools→services/RAG; services→providers via httpx/SDK; Chroma optional fallback. Single SQLite/Chroma/backend process and in-memory limiters/checkpointers are potential SPOF/scale constraints.", evidence: "10_End_to_End_Connectivity_Matrix.md, llm.py, main.py" },
-  { id: "11", title: "Security & governance", finding: "PBKDF2 + HS256 JWT, user-scoped SQL/vector filters, audit logs, validation and basic headers are implemented. Gaps: fail-closed secret enforcement, MFA/refresh rotation, token storage/CSP, encryption at rest, shared rate limiting and prompt/output hardening.", evidence: "security.py, deps.py, main.py, 11_Security_and_Governance.md" },
+  { id: "11", title: "Security & governance", finding: "PBKDF2 + HS256 JWT, hashed single-use password-reset tokens with 30-minute expiry and SMTP email delivery, user-scoped SQL/vector filters, audit logs, validation, security headers and Render environment-managed secrets are implemented. Gaps: fail-closed secret enforcement, MFA/refresh rotation, token storage/CSP, encryption at rest, shared rate limiting and prompt/output hardening.", evidence: "security.py, auth.py, mailer.py, deps.py, main.py, 11_Security_and_Governance.md" },
   { id: "12", title: "Performance, scalability & reliability", finding: "Provider caches and ThreadPoolExecutor (max 4) help deterministic work, but synchronous LLM/document calls, sequential report sync, SQLite/Chroma locks and in-memory state limit concurrency. Add background jobs, shared cache/limiter and managed storage.", evidence: "12_Performance_and_Scalability.md, reports.py, long_term.py, llm.py" },
   { id: "13", title: "Code-level mapping", finding: "Source paths, key functions, dependency map and traced POST /api/chat + GET /api/reports/ask flows are documented. Some doc/catalog drift exists (e.g., market_indices dispatch vs TOOL_DEFINITIONS; AgenticRAG LLM-plan docstring).", evidence: "13_Code_Level_Architecture_Mapping.md, advisory.py, agentic_rag.py" },
-  { id: "14", title: "Gaps, target state & roadmap", finding: "Priority path: fail-closed security/backups → model gateway + observability + tool registry → PostgreSQL/object storage/worker queue/shared Redis → RAG embeddings/reranking and enterprise scale. Preserve deterministic-first architecture.", evidence: "14_Architecture_Gap_Assessment.md, 15_Target_State_Architecture_and_Roadmap.md" },
+  { id: "14", title: "Gaps, target state & roadmap", finding: "Render deployment, health checks, LangSmith tracing/evaluation and password reset are implemented. Priority path: fail-closed security/backups → model gateway + token/cost budgets + prompt registry → persistent PostgreSQL/object storage/worker queue/shared Redis on Render → RAG embeddings/reranking and enterprise scale. Preserve deterministic-first architecture.", evidence: "14_Architecture_Gap_Assessment.md, 15_Target_State_Architecture_and_Roadmap.md, docs/LangSmith_Observability_Evaluation.md" },
 ];
 
 const ASSESSMENT_CONNECTIVITY = [
-  ["React SPA", "FastAPI /api/*", "HTTPS/HTTP REST; JSON/multipart", "Bearer JWT", "Vite proxy in dev; SPAStaticFiles in build; ApiError maps FastAPI detail"],
+  ["React SPA", "FastAPI /api/*", "HTTPS/HTTP REST; JSON/multipart", "Bearer JWT", "Vite proxy in dev; SPAStaticFiles in production/Render; ApiError maps FastAPI detail"],
+  ["GitHub main", "Render web service", "Build: pip backend + npm build frontend; start Uvicorn on $PORT", "Render GitHub connection + env vars", "Auto-deploy, /api/health check; free-instance disk is ephemeral"],
+  ["Observability", "LangSmith API", "HTTPS SDK spans for agent, nodes, tools, LLM and AgenticRAG", "LANGSMITH_API_KEY / LANGCHAIN_API_KEY", "Safe no-op without key; evaluation experiments log golden_pass and assertion_accuracy feedback"],
   ["FastAPI routers", "SQLite app.db", "In-process sqlite3; parameterized SQL", "App-level user_id scope", "SQLite WAL, FK on, timeout 30s; commits/rollbacks via get_db"],
   ["Advisory graph + MCP", "19 tools via shared ToolRuntime + services", "Python calls / HTTP JSON-RPC MCP bridge", "Authenticated user context; bearer JWT for MCP", "Sequential tool loop; retry once per tool; MCP argument schema validation; per-tool errors collected"],
   ["Services / agents", "LLM providers", "HTTPS POST via httpx (timeout 45s)", "Provider API keys from env", "Retries/backoff + quota cooldown + provider chain + deterministic fallback"],
@@ -234,20 +249,20 @@ const ASSESSMENT_CONNECTIVITY = [
 ];
 
 const ASSESSMENT_GAPS = [
-  { priority: "Critical/High", area: "Security & secrets", current: "Weak secret warning only; JWT in localStorage; no MFA/refresh rotation; in-memory rate limiter", action: "Fail-closed production config, secret manager, secure session/refresh flow, shared rate limiting, CSP/HSTS, encryption at rest" },
-  { priority: "High", area: "Scale & shared state", current: "Single Uvicorn process; in-memory caches/limiter/MemorySaver; local SQLite/Chroma/files", action: "Stateless API workers, Redis shared cache/limits/state, PostgreSQL + migrations, object storage, managed/versioned vector index" },
+  { priority: "Critical/High", area: "Security & secrets", current: "PBKDF2 + JWT; hashed single-use password-reset tokens (30-min expiry, SMTP email); Render env-managed secrets. Still: weak-secret warning only, JWT in localStorage, no MFA/refresh rotation, in-memory rate limiter", action: "Fail-closed production config, secret manager, secure session/refresh flow, shared rate limiting, CSP/HSTS, encryption at rest" },
+  { priority: "High", area: "Scale & shared state", current: "Single Render web service (free instance, ephemeral local disk); in-memory caches/limiter/MemorySaver; local SQLite/Chroma/files", action: "Stateless API workers, persistent disk or PostgreSQL + migrations, Redis shared cache/limits/state, object storage, managed/versioned vector index" },
   { priority: "High", area: "Long-running synchronous work", current: "45s LLM calls + retries and sequential report sync/extract/index inside requests", action: "Background job queue with progress/status endpoints; bounded async execution; streaming chat/AgenticRAG" },
-  { priority: "High", area: "Model gateway & observability", current: "Direct llm.generate calls per service; no token/cost budgets, metrics, traces or circuit breaker", action: "Central model gateway, prompt registry/versioning, token/cost telemetry, OpenTelemetry metrics/traces, provider circuit breakers" },
+  { priority: "High", area: "Model gateway & observability", current: "LangSmith traces agent/tool/LLM/RAG runs and logs golden evaluation experiments; no token/cost budgets, central prompt registry or provider circuit breaker yet", action: "Central model gateway, prompt registry/versioning, token/cost telemetry, OpenTelemetry metrics, provider circuit breakers" },
   { priority: "High", area: "Tool & agent governance", current: "Tool closures in build_graph; deterministic heuristics; catalog drift for market_indices", action: "Typed tool registry with schemas/scopes/timeouts/citation contracts, tool/permission tests, approval hooks where policy requires" },
   { priority: "High", area: "RAG retrieval quality", current: "Offline hashed 384-dim embeddings, character chunks, sequential keyword fallback, no reranker; docstring overstates LLM planner", action: "Finance embeddings, layout/table-aware chunking, hybrid retrieval + reranker, retrieval evaluation, aligned docs" },
   { priority: "High", area: "Source-of-truth / duplicate data", current: "Same economic asset can be entered in multiple modules; cross-module dedupe is warning/docs only", action: "Canonical module per asset type, link/dedupe keys, reconciliation warnings and tests" },
-  { priority: "Medium", area: "Quality & operations", current: "Good pytest/golden assets but limited provider/LLM/RAG/performance/security/chaos coverage and no CI/IaC manifests", action: "CI gates, contract/golden/RAG evals, load/security/chaos tests, deployment manifests, backup/restore runbooks" },
+  { priority: "Medium", area: "Quality & operations", current: "93 pytest tests, 62 golden assertions, LangSmith experiment logging and Render auto-deploy health checks; still limited CI/IaC, backup/restore and chaos coverage", action: "CI gates, contract/golden/RAG evals, load/security/chaos tests, IaC manifests, backup/restore runbooks" },
 ];
 
 const ASSESSMENT_ROADMAP = [
-  { phase: "Phase 0", title: "Immediate hardening", detail: "Fail-closed production config, secret enforcement, sanitized errors, backups/integrity checks, CI baseline (tests/build/dependency/secret scan)." },
-  { phase: "Phase 1", title: "Governance & observability", detail: "Error envelope, shared rate-limit/cache, model gateway + token/cost budgets, typed tool registry, OpenTelemetry metrics/traces, RAG evaluation fixtures." },
-  { phase: "Phase 2", title: "Data & background platform", detail: "PostgreSQL + migrations/repository layer, encrypted object storage, worker queue for report sync/reindex/LLM commentary, durable agent state, dedupe linking." },
+  { phase: "Phase 0", title: "Immediate hardening", detail: "Render deployment + health checks are live. Next: fail-closed production config, secret enforcement, sanitized errors, backups/integrity checks, CI baseline (tests/build/dependency/secret scan)." },
+  { phase: "Phase 1", title: "Governance & observability", detail: "LangSmith tracing and golden evaluation experiments are live. Next: error envelope, shared rate-limit/cache, model gateway + token/cost budgets, typed tool registry, RAG evaluation fixtures." },
+  { phase: "Phase 2", title: "Data & background platform", detail: "PostgreSQL + persistent storage on Render, migrations/repository layer, encrypted object storage, worker queue for report sync/reindex/LLM commentary, durable agent state, dedupe linking." },
   { phase: "Phase 3", title: "RAG & enterprise scale", detail: "Finance embeddings/reranker/hybrid retrieval/versioned reindex, streaming responses, parallel read-only tools, circuit breakers, MFA/refresh tokens, IaC/load/chaos tests." },
 ];
 
@@ -395,7 +410,7 @@ const COMPONENTS: ComponentRow[] = [
   { category: "Backend core", name: "Runtime configuration", responsibility: "Dependencies, environment template and PowerShell run helpers.", files: "backend/requirements.txt · .env.example · run_api.ps1 · run_tests.ps1 · run_eval.ps1" },
 
   // Routers
-  { category: "API routers", name: "auth.py", responsibility: "Register, login, current user and password-confirmed account deletion.", files: "backend/app/routers/auth.py" },
+  { category: "API routers", name: "auth.py", responsibility: "Register, login, current user, forgot/reset password (hashed single-use tokens, SMTP email) and password-confirmed account deletion.", files: "backend/app/routers/auth.py" },
   { category: "API routers", name: "profile.py", responsibility: "Profile CRUD, questionnaire and risk assessment persistence.", files: "backend/app/routers/profile.py" },
   { category: "API routers", name: "portfolio.py", responsibility: "Holdings CRUD, Zerodha/CSV import, sale recording, realised gains.", files: "backend/app/routers/portfolio.py" },
   { category: "API routers", name: "market.py", responsibility: "Quote, history, corporate actions, indices and provider status.", files: "backend/app/routers/market.py" },
@@ -432,6 +447,7 @@ const COMPONENTS: ComponentRow[] = [
   { category: "Agent layer", name: "tool_runtime.py", responsibility: "Shared per-request user-scoped ToolRuntime exposing 19 tool closures to LangGraph advisory agent and MCP bridge.", files: "backend/app/agents/tool_runtime.py" },
   { category: "Agent layer", name: "team.py", responsibility: "Specialist agent definitions and deterministic intent-to-specialist routing for portfolio, risk, research, RAG, schemes, MF, wealth, retirement, insurance and assets.", files: "backend/app/agents/team.py" },
   { category: "Agent layer", name: "mcp.py (service + router)", responsibility: "Model Context Protocol JSON-RPC 2.0 endpoint (/api/mcp): initialize, ping, tools/list, tools/call with schema validation and Bearer auth; exposes the shared 19-tool catalogue.", files: "backend/app/services/mcp.py · backend/app/routers/mcp.py" },
+  { category: "Agent layer", name: "observability.py + mailer.py", responsibility: "LangSmith trace spans/client for agent workflows, tools, LLM and RAG; SMTP password-reset email delivery with safe logging.", files: "backend/app/services/observability.py · backend/app/services/mailer.py" },
   { category: "Agent layer", name: "wealth.py allocation analyst", responsibility: "Financial health aggregation, allocation bullet analysis with LLM JSON refinement and cached fallback, AI financial-plan commentary.", files: "backend/app/services/wealth.py" },
   { category: "Agent layer", name: "gold_rate.py", responsibility: "LLM gold-rate extraction using live XAU/USD and USD/INR quote context, 6-hour cache, live quote and fallback reference chain.", files: "backend/app/services/gold_rate.py" },
 
@@ -445,14 +461,22 @@ const COMPONENTS: ComponentRow[] = [
   { category: "Frontend shell", name: "Build configuration", responsibility: "Vite proxy, TypeScript strictness, favicon and package scripts.", files: "frontend/vite.config.ts · tsconfig.json · package.json · index.html · public/favicon.svg" },
 
   // Frontend components
-  { category: "Frontend components", name: "Layout.tsx", responsibility: "Sidebar, topbar, route titles, architecture button and responsive navigation.", files: "frontend/src/components/Layout.tsx" },
+  { category: "Frontend components", name: "Layout.tsx", responsibility: "Sidebar with Financial Health first, Portfolio Import, Equity Portfolio, Mutual Funds Portfolio, Retirement Planning and other modules; topbar, route titles, architecture button and responsive navigation.", files: "frontend/src/components/Layout.tsx" },
   { category: "Frontend components", name: "FloatingAdvisor.tsx", responsibility: "Bottom-right stock-aware quick chat with citations and session state.", files: "frontend/src/components/FloatingAdvisor.tsx" },
   { category: "Frontend components", name: "ui.tsx", responsibility: "Shared loading, error, badge, risk/recommendation pills and stat cards.", files: "frontend/src/components/ui.tsx" },
 
   // Pages
-  { category: "Frontend pages", name: "LoginPage.tsx", responsibility: "Sign-in, registration, demo entry and product/risk disclosures.", files: "frontend/src/pages/LoginPage.tsx" },
-  { category: "Frontend pages", name: "DashboardPage.tsx", responsibility: "KPIs, allocation/risk charts, filters, review queue, news, indicators and schemes.", files: "frontend/src/pages/DashboardPage.tsx" },
-  { category: "Frontend pages", name: "PortfolioPage.tsx", responsibility: "Valuation, add/import/sell/delete holdings, realised gains and benchmark.", files: "frontend/src/pages/PortfolioPage.tsx" },
+  { category: "Frontend pages", name: "WealthPage.tsx", responsibility: "Financial Health & Wealth Management Dashboard (first menu item): net worth, 10 ratios, overall summary/common opinion & recommendation, priority actions, snapshots, PDF/Excel, inline risk-profile updater.", files: "frontend/src/pages/WealthPage.tsx" },
+  { category: "Frontend pages", name: "LoginPage.tsx", responsibility: "Sign-in, registration, demo entry, forgot-password and reset-password flows, product/risk disclosures.", files: "frontend/src/pages/LoginPage.tsx" },
+  { category: "Frontend pages", name: "DashboardPage.tsx", responsibility: "Equity Portfolio page: KPIs, allocation/risk charts, filters, review queue, news, indicators, schemes, manual holding entry and realised gains (Investor cockpit hero removed).", files: "frontend/src/pages/DashboardPage.tsx" },
+  { category: "Frontend pages", name: "BrokerImportPage.tsx", responsibility: "Portfolio Import: multi-broker statement preview, editable rows, duplicate protection, reconciliation and private original download.", files: "frontend/src/pages/BrokerImportPage.tsx" },
+  { category: "Frontend pages", name: "ConsolidatedPortfolioPage.tsx", responsibility: "Broker-wise and consolidated stock/MF views, grouping by ISIN/scheme, broker distribution and import history.", files: "frontend/src/pages/ConsolidatedPortfolioPage.tsx" },
+  { category: "Frontend pages", name: "MutualFundsPage.tsx", responsibility: "Mutual Funds Portfolio: statement upload/manual entry, NAV analysis, XIRR, risk metrics, overlap, SIP actions and broker views.", files: "frontend/src/pages/MutualFundsPage.tsx" },
+  { category: "Frontend pages", name: "PropertiesPage.tsx", responsibility: "Editable real-estate properties, ownership share, valuation history, rent/yield, land details and linked loans.", files: "frontend/src/pages/PropertiesPage.tsx" },
+  { category: "Frontend pages", name: "AssetsPage.tsx", responsibility: "FDs, savings, EPF/PPF/VPF, ULIPs, gold, unlisted shares and other financial assets.", files: "frontend/src/pages/AssetsPage.tsx" },
+  { category: "Frontend pages", name: "LoansPage.tsx", responsibility: "Loan CRUD, EMI/amortisation schedules, debt ratios and prepayment/refinance priorities.", files: "frontend/src/pages/LoansPage.tsx" },
+  { category: "Frontend pages", name: "RetirementPage.tsx", responsibility: "Retirement Planning: EPF/NPS/pension/annuity/APY, spouse-income scenarios, corpus gap and monthly investment required.", files: "frontend/src/pages/RetirementPage.tsx" },
+  { category: "Frontend pages", name: "LongTermPage.tsx", responsibility: "Top 30 fundamental research screen (10 Large/Mid/Small caps) with scoring, filters, fair-value range and scenarios.", files: "frontend/src/pages/LongTermPage.tsx" },
   { category: "Frontend pages", name: "StockDetailPage.tsx", responsibility: "Quote/history, fundamentals, risk evidence, recommendation, news and report RAG.", files: "frontend/src/pages/StockDetailPage.tsx" },
   { category: "Frontend pages", name: "ChatPage.tsx", responsibility: "Full advisory chat, conversation history, citations and suggested questions.", files: "frontend/src/pages/ChatPage.tsx" },
   { category: "Frontend pages", name: "ProfilePage.tsx", responsibility: "Financial profile, seven-question tolerance assessment, corrections and data deletion.", files: "frontend/src/pages/ProfilePage.tsx" },
@@ -461,7 +485,7 @@ const COMPONENTS: ComponentRow[] = [
   { category: "Frontend pages", name: "NotFoundPage.tsx", responsibility: "Client-side 404 route.", files: "frontend/src/pages/NotFoundPage.tsx" },
 
   // Data & storage
-  { category: "Data & storage", name: "SQLite operational schema", responsibility: "users, profiles, holdings, realized_gains, reports, report_chunks, chat_messages, audit_logs.", files: "backend/app/db.py · backend/data/app.db" },
+  { category: "Data & storage", name: "SQLite operational schema", responsibility: "users, profiles, password_reset_tokens, holdings, realized_gains, reports, report_chunks, chat_messages, audit_logs and wealth/finance modules.", files: "backend/app/db.py · backend/data/app.db" },
   { category: "Data & storage", name: "ChromaDB vector index", responsibility: "Annual-report chunks with user_id/report_id/symbol/FY metadata and hashed embeddings.", files: "backend/data/chroma" },
   { category: "Data & storage", name: "Provider response cache", responsibility: "Disk + memory caches for market, fundamentals and news with freshness timestamps.", files: "backend/data/cache/{market,fundamentals,news}" },
   { category: "Data & storage", name: "Report file store", responsibility: "Per-user PDF, metadata.json and extracted text under a predictable financial-year tree.", files: "backend/data/users/{user}/portfolios/reports/{symbol}/{FY}" },
@@ -472,8 +496,9 @@ const COMPONENTS: ComponentRow[] = [
   { category: "Quality & ops", name: "test_api.py", responsibility: "Auth, isolation, portfolio math, Zerodha import, reports, chat and security tests.", files: "backend/tests/test_api.py" },
   { category: "Quality & ops", name: "test_risk_and_ratios.py", responsibility: "Golden risk, ratio and news-classification checks.", files: "backend/tests/test_risk_and_ratios.py" },
   { category: "Quality & ops", name: "pdf_utils.py", responsibility: "Minimal text PDF fixture generator for report ingestion tests.", files: "backend/tests/pdf_utils.py" },
-  { category: "Quality & ops", name: "golden_dataset.json", responsibility: "Deterministic risk, ratio and news cases with expected outputs.", files: "backend/evaluation/golden_dataset.json" },
-  { category: "Quality & ops", name: "run_eval.py", responsibility: "Executable golden evaluation with accuracy and failure output.", files: "backend/evaluation/run_eval.py" },
+  { category: "Quality & ops", name: "golden_dataset.json", responsibility: "31 curated cases / 62 deterministic labeled assertions across risk, ratios, news, recommendations, schemes, RAG, citations, freshness and guardrails.", files: "backend/evaluation/golden_dataset.json" },
+  { category: "Quality & ops", name: "run_eval.py", responsibility: "Executable golden evaluation; syncs the LangSmith dataset and logs experiment runs with golden_pass and assertion_accuracy feedback.", files: "backend/evaluation/run_eval.py" },
+  { category: "Quality & ops", name: "observability.py", responsibility: "LangSmith tracing for advisory workflow, LangGraph nodes, tool calls, LLM provider attempts and AgenticRAG; safe no-op without a key.", files: "backend/app/services/observability.py" },
   { category: "Quality & ops", name: "README.md", responsibility: "Setup, architecture, API map, data honesty, security, troubleshooting and roadmap.", files: "README.md" },
 ];
 
@@ -482,6 +507,7 @@ const DATA_MODEL = [
   { table: "profiles", purpose: "Objective financial fields, questionnaire answers, tolerance/capacity scores, category and rationale JSON.", isolation: "1:1 with users; recalculated on save." },
   { table: "holdings", purpose: "Symbol, exchange, quantity, average cost, purchase date and sector.", isolation: "Unique per (user, symbol, exchange)." },
   { table: "realized_gains", purpose: "User-confirmed sales: quantity, cost, sale price, realised P&L and date.", isolation: "Filtered by user_id." },
+  { table: "password_reset_tokens", purpose: "SHA-256 hashed single-use reset tokens with expiry (default 30 min), used_at and created_at.", isolation: "Owned by user_id; old tokens invalidated on new request/reset." },
   { table: "reports", purpose: "PDF metadata, SHA-256, cache path, financial year, source URL and extraction counts.", isolation: "Per-user cache tree and ownership checks." },
   { table: "report_chunks", purpose: "Page-level extracted passages used for retrieval and citations.", isolation: "Joined through the user's reports." },
   { table: "chat_messages", purpose: "Conversation ID, role, content, citations JSON and timestamp.", isolation: "Conversation lookups always include user_id." },
@@ -494,11 +520,15 @@ const PROVIDERS = [
   { name: "News", values: "auto · yfinance · demo · disabled", guarantee: "Deduplicated provider headlines; keyword classification is not fact verification." },
   { name: "LLM", values: "none · gemini · openai-compatible", guarantee: "Tool context only; deterministic grounded fallback when no key or provider error." },
   { name: "Reports", values: "upload · manifest 5-year sync · allowlisted download", guarantee: "Manifest/allowlist-gated with %PDF, size and SHA-256 checks. AgenticRAG indexes all years and prioritises the latest." },
-  { name: "Database", values: "SQLite (development)", guarantee: "PostgreSQL adapter/migrations are a production roadmap item." },
+  { name: "Database", values: "SQLite (Render local disk)", guarantee: "Works on the single web service; free-instance disk is ephemeral, so persistent disk/PostgreSQL is a roadmap item." },
+  { name: "Deployment", values: "Render web service · GitHub auto-deploy", guarantee: "Builds backend deps + frontend Vite bundle; starts Uvicorn on $PORT; /api/health health check." },
+  { name: "Email (password reset)", values: "SMTP (optional in dev; required in production)", guarantee: "Single-use hashed reset link; non-production returns a dev link; production returns 503 until SMTP is configured." },
+  { name: "Observability & evaluation", values: "LangSmith tracing + dataset experiments", guarantee: "Traces advisory agent/nodes/tools/LLM/RAG; 31 golden examples / 62 assertions logged as experiment feedback. Safe no-op without key." },
 ];
 
 const SECURITY = [
   "PBKDF2-SHA256 password hashing with per-user salt; signed, expiring JWTs.",
+  "Forgot-password flow issues random, hashed, single-use reset tokens (30-minute default expiry); production emails the link via SMTP and never reveals whether an email exists.",
   "Every portfolio, profile, report, chat and vector query is filtered by the authenticated user_id.",
   "Pydantic validation on all request bodies; symbol and financial-year path sanitisation.",
   "Rate limiting per client IP, security headers, request IDs and structured request logs.",
@@ -506,13 +536,14 @@ const SECURITY = [
   "Report ingestion is ownership-checked; downloads are disabled by default, manifest/allowlist-gated and validate redirects, %PDF signature, size and SHA-256.",
   "AgenticRAG treats retrieved PDF text as untrusted data, ignores embedded instructions and always filters by the authenticated user_id.",
   "Account deletion removes the user, holdings, profile, chat, reports, audit rows, local files and vector entries.",
-  "Secrets are environment variables; no API keys are committed or exposed by status endpoints.",
+  "Secrets (SECRET_KEY, SMTP, LangSmith, LLM keys, Render API key) are server-side environment variables on Render/local .env and gitignored; status endpoints expose only presence/configuration metadata.",
   "No trade execution, no guaranteed returns, and research classifications are labelled as such.",
 ];
 
 const GAPS = [
   "yfinance is an unofficial delayed aggregator, not a licensed NSE/BSE real-time feed.",
-  "SQLite is used for development; PostgreSQL, migrations and Redis-backed caches are not yet implemented.",
+  "The Render free instance has ephemeral local storage: SQLite, ChromaDB, uploaded reports/statements and caches reset on redeploy/restart; persistent disk and PostgreSQL/Redis are roadmap items.",
+  "Password-reset email needs SMTP_* environment variables configured in production; without SMTP the forgot-password endpoint returns a clear configuration error.",
   "AgenticRAG uses offline hashed bag-of-words vectors and a deterministic planner by default; finance-tuned embeddings, cross-encoder reranking and retrieval evaluation are roadmap items.",
   "No MFA, email verification, refresh-token rotation or encryption at rest yet.",
   "No broker order-management integration; trades are intentionally out of scope.",
@@ -520,10 +551,11 @@ const GAPS = [
 ];
 
 const OPS = [
-  { icon: TestTube2, title: "Automated tests", text: "22 API/unit tests cover auth, isolation, import, valuation, reports, chat, security and AgenticRAG." },
-  { icon: Gauge, title: "Golden evaluation", text: "24 deterministic checks for risk classification, ratios and news classification." },
-  { icon: Terminal, title: "Run commands", text: "backend\\run_api.ps1 · run_tests.ps1 · run_eval.ps1; frontend npm run dev/build." },
-  { icon: FolderTree, title: "Observability", text: "Request IDs, timing/status logs, audit trail, provider freshness and cache status." },
+  { icon: TestTube2, title: "Automated tests", text: "93 pytest tests cover auth, password reset, isolation, imports, valuation, reports, chat, AgenticRAG, wealth, broker import, properties and provider fallbacks." },
+  { icon: Gauge, title: "Golden evaluation", text: "31 curated examples / 62 deterministic labeled assertions, synced to the LangSmith dataset with per-case golden_pass and assertion_accuracy feedback." },
+  { icon: Rocket, title: "Deployment", text: "Render web service built from GitHub main with auto-deploy, backend + frontend build, environment-managed secrets and /api/health checks." },
+  { icon: Terminal, title: "Run commands", text: "start.ps1 · backend\\run_tests.ps1 · run_eval.ps1; frontend npm run dev/build. Production: https://investwise-ai-v0rp.onrender.com" },
+  { icon: FolderTree, title: "Observability", text: "LangSmith tracing for advisory agent, LangGraph nodes, 19 tools, LLM calls and AgenticRAG; plus request IDs, timing logs, audit trail and provider freshness." },
 ];
 
 function MapNode({
@@ -1165,7 +1197,7 @@ export default function ArchitecturePage() {
       <section id="operations" className="panel">
         <SectionHeader
           title="Operations, testing and observability"
-          subtitle="The project is runnable locally and has deterministic quality gates."
+          subtitle="The project runs locally and is deployed on Render with deterministic quality gates and LangSmith tracing."
           action={<Rocket size={18} />}
         />
         <div className="ops-grid">
@@ -1180,8 +1212,8 @@ export default function ArchitecturePage() {
         <div className="arch-two-col">
           <div className="code-card">
             <div className="code-card-head"><Terminal size={15} /> Backend</div>
-            <pre>{`.\\venv\\Scripts\\python.exe -m uvicorn app.main:app \\
-  --app-dir backend --reload --port 8000`}</pre>
+            <pre>{`.\\start.ps1  (or .\\.venv\\Scripts\\python.exe -m uvicorn app.main:app \\
+  --app-dir backend --reload --port 8000)`}</pre>
           </div>
           <div className="code-card">
             <div className="code-card-head"><Code2 size={15} /> Frontend</div>
@@ -1199,6 +1231,11 @@ npm run build`}</pre>
             <span>Fundamentals: <strong>{status.providers.fundamentals_provider}</strong></span>
             <span>LLM: <strong>{status.providers.llm_provider}</strong></span>
             <span>Env: <strong>{status.environment}</strong></span>
+            {status.observability ? (
+              <span>
+                LangSmith: <strong>{status.observability.enabled ? `enabled (${status.observability.project})` : "not configured"}</strong>
+              </span>
+            ) : null}
           </div>
         ) : null}
       </section>
@@ -1212,7 +1249,7 @@ npm run build`}</pre>
         <div className="roadmap-grid">
           {[
             ["Licensed market feed", "Replace yfinance with a contracted NSE/BSE data source and relabel delayed/live data accurately."],
-            ["Production data layer", "PostgreSQL + migrations, Redis caches, background ingestion workers and retention jobs."],
+            ["Production data layer", "Persistent disk or PostgreSQL + migrations on Render, Redis caches, background ingestion workers and retention jobs."],
             ["AgenticRAG quality", "Finance-tuned embeddings, cross-encoder reranking, LLM-refined planning and retrieval evaluation."],
             ["Identity hardening", "MFA, email verification, refresh-token rotation, secret-manager integration and encryption at rest."],
             ["Advisory compliance", "SEBI/legal review, disclosures, suitability governance and audit-ready research records."],

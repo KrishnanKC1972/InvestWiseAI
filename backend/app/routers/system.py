@@ -12,6 +12,7 @@ from ..db import db_dependency
 from ..deps import get_current_user
 from ..runtime import runtime_info
 from ..services.market_data import iso, provider_status
+from ..services.observability import langsmith_enabled
 
 router = APIRouter(prefix="/api/system", tags=["system"])
 
@@ -32,6 +33,29 @@ def status(user: dict = Depends(get_current_user)):
             "transport": "JSON-RPC 2.0 over HTTP",
             "tools_count": len(TOOL_DEFINITIONS),
             "authentication": "Bearer JWT",
+        },
+        "observability": {
+            "provider": "LangSmith",
+            "enabled": langsmith_enabled(),
+            "project": settings.langsmith_project,
+            "traces": [
+                "advisory.answer_question",
+                "advisory.node.guard",
+                "advisory.node.plan",
+                "advisory.node.tools",
+                "advisory.node.compose",
+                "tool.<name>",
+                "llm.generate",
+                "rag.retrieve",
+                "rag.ask",
+            ],
+            "evaluation": {
+                "framework": "LangSmith dataset + experiment runs with deterministic evaluators",
+                "dataset": settings.langsmith_dataset_name,
+                "experiment": settings.langsmith_eval_experiment,
+                "golden_cases": 29,
+                "golden_assertions": 62,
+            },
         },
         "features": {
             "langgraph_advisory": True,

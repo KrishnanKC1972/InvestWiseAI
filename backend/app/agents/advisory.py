@@ -23,6 +23,7 @@ from ..services.demo_data import COMPANY_NAMES
 from ..services.fundamentals import get_fundamentals
 from ..services.market_data import get_indices, get_quote, iso
 from ..services.news import get_news, get_portfolio_news
+from ..services.observability import trace_run
 from ..services.portfolio import value_holdings
 from ..services.reports import list_reports, search_reports
 from ..services.risk import assess
@@ -463,12 +464,30 @@ def build_graph(conn: sqlite3.Connection, user_id: str):
             if fn is None:
                 errors.append(f"unknown tool {name}")
                 continue
-            try:
-                result = _run_with_retry(lambda: fn(**args))
-            except Exception as exc:
-                errors.append(f"{name} failed: {str(exc)[:140]}")
-                logger.warning("advisory_tool_failed tool=%s error=%s", name, str(exc)[:180])
-                continue
+            with trace_run(
+                f"tool.{name}",
+                run_type="tool",
+                inputs=args,
+                metadata={
+                    "tool": name,
+                    "category": TOOL_DEFINITIONS.get(name, {}).get("category"),
+                    "user_id": user_id,
+                    "conversation_id": state.get("conversation_id"),
+                },
+                tags=["tool", "user_scoped", "advisory"],
+            ) as span:
+                try:
+                    result = _run_with_retry(lambda: fn(**args))
+                    span.add_outputs({
+                        "ok": True,
+                        "result_keys": sorted(result.keys())[:40] if isinstance(result, dict) else None,
+                        "result_type": type(result).__name__,
+                    })
+                except Exception as exc:
+                    errors.append(f"{name} failed: {str(exc)[:140]}")
+                    logger.warning("advisory_tool_failed tool=%s error=%s", name, str(exc)[:180])
+                    span.end(error=f"{type(exc).__name__}: {exc}")
+                    continue
             tools_used.append(name)
 
             if name == "get_investor_profile":
@@ -711,6 +730,46 @@ def build_graph(conn: sqlite3.Connection, user_id: str):
             "llm_provider": "deterministic",
             "llm_error": llm_error,
         }
+
+    def _trace_node(node_name: str, fn: Callable):
+        def traced(state: AdvisoryState) -> AdvisoryState:
+            with trace_run(
+                f"advisory.node.{node_name}",
+                run_type="chain",
+                inputs={
+                    "question": state.get("question"),
+                    "conversation_id": state.get("conversation_id"),
+                    "history_turns": len(state.get("history") or []),
+                },
+                metadata={
+                    "node": node_name,
+                    "user_id": user_id,
+                    "specialists": state.get("specialists") or [],
+                },
+                tags=["agent", "langgraph", "node", node_name],
+            ) as span:
+                output = fn(state)
+                tools = output.get("selected_tools") or []
+                span.add_outputs({
+                    "blocked": output.get("blocked"),
+                    "intents": output.get("intents"),
+                    "specialists": output.get("specialists"),
+                    "selected_tools": [
+                        tool.get("name") if isinstance(tool, dict) else tool for tool in tools
+                    ],
+                    "tools_used": output.get("tools_used"),
+                    "citations_count": len(output.get("citations") or []),
+                    "errors": output.get("errors"),
+                    "llm_provider": output.get("llm_provider"),
+                    "answer_preview": (output.get("answer") or "")[:1200],
+                })
+                return output
+        return traced
+
+    guard = _trace_node("guard", guard)
+    plan = _trace_node("plan", plan)
+    run_tools = _trace_node("tools", run_tools)
+    compose = _trace_node("compose", compose)
 
     if StateGraph is None:
         return _SequentialGraph(guard, plan, run_tools, compose, route_after_plan)
@@ -1103,36 +1162,66 @@ def answer_question(
     history: list[dict] | None = None,
     conversation_id: str = "",
 ) -> dict:
-    graph = build_graph(conn, user_id)
-    initial: AdvisoryState = {
-        "user_id": user_id,
-        "question": question,
-        "history": history or [],
-        "conversation_id": conversation_id,
-        "blocked": False,
-    }
-    config = {
-        "configurable": {"thread_id": f"{user_id}:{conversation_id or 'default'}"},
-        "recursion_limit": 12,
-    }
-    try:
-        result = graph.invoke(initial, config)
-    except TypeError:
-        # Fallback runner without checkpointer/config support.
-        result = graph.invoke(initial)
-    return {
-        "answer": result.get("answer", ""),
-        "citations": result.get("citations", []),
-        "tools_used": result.get("tools_used", []),
-        "intents": result.get("intents", []),
-        "specialists": result.get("specialists", []),
-        "errors": result.get("errors", []),
-        "response_checks": result.get("response_checks", {}),
-        "llm_provider": result.get("llm_provider", "deterministic"),
-        "llm_error": result.get("llm_error"),
-        "profile_category": (result.get("assessment") or {}).get("risk_category"),
-        "disclaimer": DISCLAIMER,
-    }
+    with trace_run(
+        "advisory.answer_question",
+        run_type="chain",
+        inputs={
+            "question": question,
+            "conversation_id": conversation_id,
+            "history_turns": len(history or []),
+        },
+        metadata={
+            "user_id": user_id,
+            "conversation_id": conversation_id or "default",
+            "agent": "langgraph_advisory",
+            "tool_count": len(TOOL_DEFINITIONS),
+        },
+        tags=["agent", "langgraph", "investwise", "advisory"],
+    ) as span:
+        graph = build_graph(conn, user_id)
+        initial: AdvisoryState = {
+            "user_id": user_id,
+            "question": question,
+            "history": history or [],
+            "conversation_id": conversation_id,
+            "blocked": False,
+        }
+        config = {
+            "configurable": {"thread_id": f"{user_id}:{conversation_id or 'default'}"},
+            "recursion_limit": 12,
+        }
+        try:
+            result = graph.invoke(initial, config)
+        except TypeError:
+            # Fallback runner without checkpointer/config support.
+            result = graph.invoke(initial)
+        response = {
+            "answer": result.get("answer", ""),
+            "citations": result.get("citations", []),
+            "tools_used": result.get("tools_used", []),
+            "intents": result.get("intents", []),
+            "specialists": result.get("specialists", []),
+            "errors": result.get("errors", []),
+            "response_checks": result.get("response_checks", {}),
+            "llm_provider": result.get("llm_provider", "deterministic"),
+            "llm_error": result.get("llm_error"),
+            "profile_category": (result.get("assessment") or {}).get("risk_category"),
+            "disclaimer": DISCLAIMER,
+        }
+        span.add_outputs({
+            "blocked": bool(result.get("blocked")),
+            "intents": response["intents"],
+            "specialists": response["specialists"],
+            "tools_used": response["tools_used"],
+            "citations_count": len(response["citations"]),
+            "response_checks": response["response_checks"],
+            "llm_provider": response["llm_provider"],
+            "llm_error": response["llm_error"],
+            "profile_category": response["profile_category"],
+            "errors": response["errors"],
+            "answer_preview": response["answer"][:2000],
+        })
+        return response
 
 
 def tool_catalog() -> list[dict]:

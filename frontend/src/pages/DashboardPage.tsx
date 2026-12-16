@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowUpRight,
   Banknote,
   BellRing,
   CircleAlert,
-  RefreshCw,
+  Plus,
   ShieldAlert,
   Sparkles,
   TrendingDown,
@@ -27,6 +27,7 @@ import {
 import {
   ApiError,
   formatCurrency,
+  formatDate,
   formatDateTime,
   formatPercent,
   http,
@@ -45,32 +46,72 @@ import {
   SeverityPill,
   Stat,
 } from "../components/ui";
-import type { Dashboard, DashboardHolding } from "../types";
+import type { Dashboard, DashboardHolding, Portfolio } from "../types";
 
 const SECTOR_COLORS = ["#4fd1c5", "#60a5fa", "#fbbf24", "#a78bfa", "#f472b6", "#34d399", "#fb923c"];
 
+const EMPTY_FORM = {
+  symbol: "",
+  exchange: "NSE",
+  quantity: "",
+  avg_price: "",
+  purchase_date: new Date().toISOString().slice(0, 10),
+  sector: "",
+};
+
 export default function DashboardPage() {
   const [data, setData] = useState<Dashboard | null>(null);
+  const [portfolio, setPortfolio] = useState<Portfolio | null>(null);
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [stockFilter, setStockFilter] = useState("");
   const [sectorFilter, setSectorFilter] = useState("all");
   const [riskFilter, setRiskFilter] = useState("all");
   const [recFilter, setRecFilter] = useState("all");
   const [periodFilter, setPeriodFilter] = useState("all");
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [holdingBusy, setHoldingBusy] = useState(false);
+  const [holdingNotice, setHoldingNotice] = useState<string | null>(null);
+  const [holdingError, setHoldingError] = useState<string | null>(null);
 
-  async function load(isRefresh = false) {
-    if (isRefresh) setRefreshing(true);
-    else setLoading(true);
+  async function load(showLoader = true) {
+    if (showLoader) setLoading(true);
     setError(null);
     try {
-      setData(await http.get<Dashboard>("/api/dashboard"));
+      const [dashboardPayload, portfolioPayload] = await Promise.all([
+        http.get<Dashboard>("/api/dashboard"),
+        http.get<Portfolio>("/api/portfolio"),
+      ]);
+      setData(dashboardPayload);
+      setPortfolio(portfolioPayload);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not load your dashboard.");
     } finally {
       setLoading(false);
-      setRefreshing(false);
+    }
+  }
+
+  async function addHolding(event: FormEvent) {
+    event.preventDefault();
+    setHoldingBusy(true);
+    setHoldingError(null);
+    setHoldingNotice(null);
+    try {
+      await http.post("/api/portfolio/holdings", {
+        symbol: form.symbol,
+        exchange: form.exchange,
+        quantity: Number(form.quantity),
+        avg_price: Number(form.avg_price),
+        purchase_date: form.purchase_date || undefined,
+        sector: form.sector || undefined,
+      });
+      setHoldingNotice(`${form.symbol.toUpperCase()} added to your portfolio.`);
+      setForm({ ...EMPTY_FORM, exchange: form.exchange });
+      await load(false);
+    } catch (err) {
+      setHoldingError(err instanceof ApiError ? err.message : "Could not add the holding.");
+    } finally {
+      setHoldingBusy(false);
     }
   }
 
@@ -114,7 +155,7 @@ export default function DashboardPage() {
   if (error) return <ErrorBanner message={error} />;
   if (!data) return null;
 
-  const { kpis, investor } = data;
+  const { kpis } = data;
   const positive = (kpis.unrealized_pnl || 0) >= 0;
   const sectorData = data.allocation.by_sector.map((s) => ({
     name: s.sector || "Unclassified",
@@ -127,35 +168,6 @@ export default function DashboardPage() {
 
   return (
     <div className="page-stack">
-      <section className="page-hero compact">
-        <div>
-          <span className="eyebrow">Investor cockpit</span>
-          <h2>Good to see you, {investor.name?.split(" ")[0] || "investor"}.</h2>
-          <p>
-            Your portfolio is assessed against evidence — not price noise. Data refreshed{" "}
-            {formatDateTime(data.as_of)}.
-          </p>
-          <div className="hero-badges">
-            {investor.risk_category ? (
-              <span className="badge tone-blue">Risk profile: {investor.risk_category}</span>
-            ) : (
-              <Link className="badge tone-amber" to="/profile">Complete risk profile</Link>
-            )}
-            <span className="badge tone-slate">Tolerance {investor.tolerance_score ?? "—"} / Capacity {investor.capacity_score ?? "—"}</span>
-            {data.data_status.simulated_count ? (
-              <span className="badge tone-amber">{data.data_status.simulated_count} simulated prices</span>
-            ) : null}
-            {data.data_status.stale_count ? (
-              <span className="badge tone-red">{data.data_status.stale_count} stale prices</span>
-            ) : null}
-          </div>
-        </div>
-        <button className="button secondary" onClick={() => load(true)} disabled={refreshing}>
-          <RefreshCw size={16} className={refreshing ? "spin" : ""} />
-          {refreshing ? "Refreshing…" : "Refresh data"}
-        </button>
-      </section>
-
       {data.data_status.coverage?.warnings?.length ? (
         <section className="panel">
           <SectionHeader
@@ -197,47 +209,6 @@ export default function DashboardPage() {
         </span>
       </Link>
 
-      <section className="panel">
-        <SectionHeader
-          title="Personal Financial Planning & Wealth Management"
-          subtitle="Consolidate mutual funds, deposits, provident funds, ULIPs, property and loans with your equity portfolio."
-        />
-        <div className="wealth-cta-grid">
-          <Link className="wealth-link-card" to="/wealth">
-            <strong>My Financial Health Dashboard</strong>
-            <span>Net worth, asset allocation, 10 health ratios, recommendations, PDF/Excel reports</span>
-          </Link>
-          <Link className="wealth-link-card" to="/broker-import">
-            <strong>Import Broker Statements</strong>
-            <span>ICICI Direct, Zerodha, Groww, Angel One, Upstox, HDFC Securities — preview, reconcile and commit</span>
-          </Link>
-          <Link className="wealth-link-card" to="/broker-portfolio">
-            <strong>Consolidated Portfolio</strong>
-            <span>Broker-wise holdings and scheme-wise consolidation across platforms</span>
-          </Link>
-          <Link className="wealth-link-card" to="/mutual-funds">
-            <strong>Mutual Fund Portfolio & Analysis</strong>
-            <span>Upload CSV/Excel/PDF, review rows, XIRR, risk metrics, overlap and actions</span>
-          </Link>
-          <Link className="wealth-link-card" to="/properties">
-            <strong>Properties & Real Estate</strong>
-            <span>Multiple residential, commercial and agricultural properties with valuation history</span>
-          </Link>
-          <Link className="wealth-link-card" to="/assets">
-            <strong>Other Investments & Assets</strong>
-            <span>FDs, bank savings, EPF/PPF/VPF, ULIPs and other financial assets</span>
-          </Link>
-          <Link className="wealth-link-card" to="/loans">
-            <strong>Loans & Financial Liabilities</strong>
-            <span>Amortisation, EMI-to-income, debt ratios and prepayment priorities</span>
-          </Link>
-          <Link className="wealth-link-card" to="/retirement">
-            <strong>Retirement Planning & Pension</strong>
-            <span>Corpus projections, pension income, gap and monthly investment required</span>
-          </Link>
-        </div>
-      </section>
-
       {!kpis.holdings_count ? (
         <div className="panel">
           <EmptyState
@@ -245,7 +216,7 @@ export default function DashboardPage() {
             detail="Add holdings manually or import a CSV to unlock portfolio intelligence."
           />
           <div className="center-actions">
-            <Link className="button primary" to="/portfolio">Add your first holding</Link>
+            <a className="button primary" href="#add-holding">Add your first holding</a>
             <Link className="button secondary" to="/profile">Complete risk profile</Link>
           </div>
         </div>
@@ -291,6 +262,73 @@ export default function DashboardPage() {
           tone={data.concentration.level === "High" ? "warn" : "default"}
           icon={<ShieldAlert size={18} />}
         />
+      </section>
+
+      <section className="panel" id="add-holding">
+        <SectionHeader title="Add a holding" subtitle="Manual entry. No trade is executed." />
+        {holdingError ? <div className="alert alert-error">{holdingError}</div> : null}
+        {holdingNotice ? <div className="alert alert-success">{holdingNotice}</div> : null}
+        <form className="form-grid" onSubmit={addHolding}>
+          <label>
+            <span>Symbol</span>
+            <input
+              value={form.symbol}
+              onChange={(event) => setForm({ ...form, symbol: event.target.value.toUpperCase() })}
+              placeholder="RELIANCE"
+              required
+            />
+          </label>
+          <label>
+            <span>Exchange</span>
+            <select value={form.exchange} onChange={(event) => setForm({ ...form, exchange: event.target.value })}>
+              <option value="NSE">NSE</option>
+              <option value="BSE">BSE</option>
+            </select>
+          </label>
+          <label>
+            <span>Quantity</span>
+            <input
+              type="number"
+              min="0.0001"
+              step="any"
+              value={form.quantity}
+              onChange={(event) => setForm({ ...form, quantity: event.target.value })}
+              required
+            />
+          </label>
+          <label>
+            <span>Average price (INR)</span>
+            <input
+              type="number"
+              min="0.01"
+              step="any"
+              value={form.avg_price}
+              onChange={(event) => setForm({ ...form, avg_price: event.target.value })}
+              required
+            />
+          </label>
+          <label>
+            <span>Purchase date</span>
+            <input
+              type="date"
+              value={form.purchase_date}
+              onChange={(event) => setForm({ ...form, purchase_date: event.target.value })}
+            />
+          </label>
+          <label>
+            <span>Sector (optional)</span>
+            <input
+              value={form.sector}
+              onChange={(event) => setForm({ ...form, sector: event.target.value })}
+              placeholder="Auto-detected"
+            />
+          </label>
+          <div className="form-actions span-2">
+            <button className="button primary" type="submit" disabled={holdingBusy}>
+              <Plus size={16} /> Add holding
+            </button>
+          </div>
+        </form>
       </section>
 
       <section className="index-strip">
@@ -504,6 +542,40 @@ export default function DashboardPage() {
           </table>
           {!filteredHoldings.length ? <EmptyState title="No holdings match those filters" /> : null}
         </div>
+      </section>
+
+      <section className="panel">
+        <SectionHeader
+          title="Realised gains"
+          subtitle="User-confirmed sale records. The application never executes trades."
+          action={<span className="badge tone-slate">{portfolio?.realized_gains?.length || 0} records</span>}
+        />
+        {portfolio?.realized_gains?.length ? (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Stock</th><th>Sale date</th><th className="right">Qty</th>
+                  <th className="right">Cost</th><th className="right">Sale price</th><th className="right">Realised P/L</th>
+                </tr>
+              </thead>
+              <tbody>
+                {portfolio.realized_gains.map((gain) => (
+                  <tr key={gain.id}>
+                    <td>{gain.symbol}</td>
+                    <td>{formatDate(gain.sale_date)}</td>
+                    <td className="right">{gain.quantity}</td>
+                    <td className="right">{formatCurrency(gain.avg_price)}</td>
+                    <td className="right">{formatCurrency(gain.sale_price)}</td>
+                    <td className={`right ${gain.realized_pnl >= 0 ? "positive" : "negative"}`}>
+                      {formatCurrency(gain.realized_pnl)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : <EmptyState title="No realised gains recorded" />}
       </section>
 
       <section className="grid-2">

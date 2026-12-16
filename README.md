@@ -84,7 +84,9 @@ FastAPI routers ─────────────────────�
                      with retries/cooldowns, else deterministic composition
 ```
 
-Detailed diagrams and the complete component inventory are available in the app at **`/architecture`**, linked from the sidebar and topbar. The AgenticRAG pipeline and its components are highlighted there in a dedicated section.
+Detailed diagrams and the complete component inventory are available in the app at **`/architecture`**, linked from the sidebar and topbar. The AgenticRAG pipeline and its components are highlighted there in a dedicated section. Recent deployment/UI/LangSmith/password-reset updates are summarised in `docs/architecture/16_Current_State_Update.md`; LangSmith observability/evaluation details are in `docs/LangSmith_Observability_Evaluation.md`.
+
+**Deployment:** the app is deployed on **Render** as a web service built from GitHub `main` (backend deps + Vite build, Uvicorn on `$PORT`, `/api/health` health check). Live URL: `https://investwise-ai-v0rp.onrender.com`. Sidebar order starts with **Financial Health**, followed by **Portfolio Import**, **Equity Portfolio**, **Mutual Funds Portfolio**, and the remaining planning modules.
 
 ### AgenticRAG pipeline (highlighted subsystem)
 
@@ -261,6 +263,11 @@ Copy `backend/.env.example` to `backend/.env`.
 | `PPF_RATE_PCT` / `EPF_RATE_PCT` / `FD_REFERENCE_RATE_PCT` | `7.1` / `8.25` / `6.5` | Reference rates (verify official sources) |
 | `INFLATION_PCT` / `EQUITY_RETURN_PCT` / `DEBT_RETURN_PCT` | `5` / `11` / `7` | Planning assumptions used in projections |
 | `EMERGENCY_FUND_MONTHS_MIN` | `6` | Emergency-fund guideline |
+| `LANGSMITH_TRACING` / `LANGCHAIN_TRACING_V2` | `false` | Enable LangSmith tracing (auto-enabled when an API key is set) |
+| `LANGSMITH_API_KEY` / `LANGCHAIN_API_KEY` | empty | LangSmith tracing and evaluation upload key. Without it, tracing is a safe no-op |
+| `LANGSMITH_PROJECT` / `LANGCHAIN_PROJECT` | `investwise-ai` | LangSmith project for agent, tool, LLM and AgenticRAG spans |
+| `LANGSMITH_ENDPOINT` | `https://api.smith.langchain.com` | LangSmith API endpoint |
+| `LANGSMITH_DATASET` / `LANGSMITH_EVAL_EXPERIMENT` | `investwise-golden-evaluation` / `investwise-golden-eval` | Golden dataset and experiment project names used by `run_eval.py` |
 | `LLM_PRIMARY_PROVIDER` | `none` | `gemini`, `groq`, `openrouter`, `openai`, `none` |
 | `LLM_FALLBACK_ORDER` | `gemini,groq,openrouter` | Ordered providers to try after the primary |
 | `LLM_ENABLE_FALLBACK` | `true` | Try the next provider after a transient failure |
@@ -466,7 +473,13 @@ The API tests use an isolated temporary SQLite database and explicit demo provid
 - LLM error classification, provider fallback and no-fallback-on-auth policy;
 - account deletion and absence of secret leakage in system status.
 
-Golden dataset: `backend/evaluation/golden_dataset.json` now covers risk, ratios (including ROI), news, recommendation consistency, scheme suitability, RAG sectioning, page-level citations, data freshness, guardrails and hallucination prevention. It contains **62 deterministic checks; all pass**. LLM language quality is intentionally not scored deterministically — it requires human review.
+Golden dataset: `backend/evaluation/golden_dataset.json` now covers risk, ratios (including ROI), news, recommendation consistency, scheme suitability, RAG sectioning, page-level citations, data freshness, guardrails and hallucination prevention. It contains **31 cases / 62 deterministic assertions; all pass**. LLM language quality is intentionally not scored deterministically — it requires human review.
+
+### LangSmith observability & evaluation
+
+LangSmith tracing is enabled by setting `LANGSMITH_API_KEY` (or `LANGCHAIN_API_KEY`) plus `LANGSMITH_TRACING=true`. The app traces the full advisory workflow (`advisory.answer_question`), LangGraph nodes, every user-scoped tool call, LLM provider attempts, and AgenticRAG retrieval/synthesis. Without a key, all helpers are safe no-ops.
+
+`backend/evaluation/run_eval.py` runs the deterministic golden evaluator and, when LangSmith is configured, syncs the **31-example / 62-assertion** golden dataset (`investwise-golden-evaluation`) and logs an experiment with per-case `golden_pass` and `assertion_accuracy` feedback. Full details and dataset breakdown: `docs/LangSmith_Observability_Evaluation.md`.
 
 ---
 

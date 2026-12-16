@@ -101,7 +101,7 @@ export default function ConsolidatedPortfolioPage() {
               />
               <div className="form-actions" style={{ justifyContent: "center" }}>
                 <Link className="button primary" to="/broker-import"><Upload size={16} /> Import a statement</Link>
-                <Link className="button secondary" to="/portfolio">Add holdings manually</Link>
+                <Link className="button secondary" to="/dashboard">Add holdings on Equity Portfolio</Link>
               </div>
             </section>
           ) : null}
@@ -347,7 +347,7 @@ export default function ConsolidatedPortfolioPage() {
             <SectionHeader title="Continue the review" subtitle="Drill into the underlying modules." />
             <div className="wealth-cta-grid">
               <Link className="wealth-link-card" to="/broker-import"><strong>Import broker statement</strong><span>ICICI Direct, Zerodha, Groww, Angel One, Upstox, HDFC Securities</span></Link>
-              <Link className="wealth-link-card" to="/portfolio"><strong>Manual equity holdings</strong><span>View the standard portfolio page and manual-entry records</span></Link>
+              <Link className="wealth-link-card" to="/dashboard"><strong>Equity Portfolio & manual holdings</strong><span>Add holdings manually, track realised gains and view portfolio KPIs</span></Link>
               <Link className="wealth-link-card" to="/mutual-funds"><strong>Mutual Fund Portfolio & Analysis</strong><span>{mf?.count ?? 0} fund rows across {(mf?.allocation.by_broker || []).length} broker/platform group(s)</span></Link>
               <Link className="wealth-link-card" to="/properties"><strong>Properties & Real Estate</strong><span>Multiple properties, ownership shares, valuation history and land details</span></Link>
               <Link className="wealth-link-card" to="/wealth"><strong>Financial Health Dashboard</strong><span>Net worth, allocation, ratios, reports and projections</span></Link>

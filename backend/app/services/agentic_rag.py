@@ -22,6 +22,7 @@ import sqlite3
 
 from ..agents.llm import DISCLAIMER as LLM_DISCLAIMER
 from ..agents.llm import generate
+from .observability import trace_run
 from ..config import DISCLAIMER, settings
 from . import vector_store
 
@@ -309,14 +310,13 @@ def _fuse_and_rerank_passages(
     return ranked[:limit]
 
 
-def retrieve(
+def _retrieve_impl(
     conn: sqlite3.Connection,
     user_id: str,
     question: str,
     symbol: str | None = None,
     limit: int | None = None,
 ) -> dict:
-    """Plan, hybrid-retrieve, rerank and verify report passages for a question."""
     symbol = _safe_symbol(symbol)
     limit = limit or max(1, settings.report_agentic_limit)
     latest = _latest_by_symbol(conn, user_id, symbol)
@@ -367,6 +367,43 @@ def retrieve(
         "keyword_hits": len(keyword_merged),
         "latest_by_symbol": latest,
     }
+
+
+def retrieve(
+    conn: sqlite3.Connection,
+    user_id: str,
+    question: str,
+    symbol: str | None = None,
+    limit: int | None = None,
+) -> dict:
+    """Plan, hybrid-retrieve, rerank and verify report passages for a question."""
+    with trace_run(
+        "rag.retrieve",
+        run_type="retriever",
+        inputs={"question": question, "symbol": symbol, "limit": limit},
+        metadata={"user_id": user_id, "retrieval": "hybrid_vector_keyword"},
+        tags=["rag", "retrieval", "agentic_rag"],
+    ) as span:
+        result = _retrieve_impl(conn, user_id, question, symbol, limit)
+        span.add_outputs({
+            "backend": result.get("backend"),
+            "retrieval_mode": result.get("retrieval_mode"),
+            "queries": result.get("queries"),
+            "passage_count": len(result.get("passages") or []),
+            "vector_hits": result.get("vector_hits"),
+            "keyword_hits": result.get("keyword_hits"),
+            "trace": result.get("trace"),
+            "passages_preview": [
+                {
+                    "citation": p.get("citation"),
+                    "financial_year": p.get("financial_year"),
+                    "page": p.get("page"),
+                    "section": p.get("section"),
+                }
+                for p in (result.get("passages") or [])[:6]
+            ],
+        })
+        return result
 
 
 def _citations(passages: list[dict]) -> list[dict]:
@@ -466,6 +503,35 @@ def ask(
     use_llm: bool = True,
 ) -> dict:
     """Answer a question over the user's indexed reports with citations."""
+    with trace_run(
+        "rag.ask",
+        run_type="chain",
+        inputs={"question": question, "symbol": symbol, "use_llm": use_llm, "limit": limit},
+        metadata={"user_id": user_id, "pipeline": "agentic_rag"},
+        tags=["rag", "ask", "agentic_rag"],
+    ) as span:
+        result = _ask_impl(conn, user_id, question, symbol, limit, use_llm)
+        span.add_outputs({
+            "answer_preview": (result.get("answer") or "")[:2000],
+            "citations_count": len(result.get("citations") or []),
+            "passages_count": len(result.get("passages") or []),
+            "backend": result.get("backend"),
+            "retrieval_mode": result.get("retrieval_mode"),
+            "llm": result.get("llm"),
+            "agent_trace": (result.get("agent") or {}).get("trace"),
+        })
+        return result
+
+
+def _ask_impl(
+    conn: sqlite3.Connection,
+    user_id: str,
+    question: str,
+    symbol: str | None = None,
+    limit: int | None = None,
+    use_llm: bool = True,
+) -> dict:
+    """Internal implementation for ask(); wrapped by a LangSmith trace."""
     question = question.strip()
     if not question:
         return {

@@ -8,7 +8,7 @@ export default function NotFoundPage() {
       <span className="eyebrow">404</span>
       <h1>This page is outside the evidence trail.</h1>
       <p>The route does not exist. Return to the portfolio command centre.</p>
-      <Link className="button primary" to="/dashboard">Back to dashboard</Link>
+        <Link className="button primary" to="/dashboard">Back to Equity Portfolio</Link>
     </div>
   );
 }

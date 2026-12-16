@@ -299,7 +299,7 @@ export default function MutualFundsPage() {
       <section className="page-hero compact">
         <div>
           <span className="eyebrow">Wealth management · Mutual funds</span>
-          <h2>Mutual Fund Portfolio & Analysis</h2>
+          <h2>Mutual Funds Portfolio</h2>
           <p>
             Upload a CSV, Excel or PDF/CAS statement, review every extracted row, then analyse
             performance, expense ratios, overlap and suitability. Duplicate rows update the existing

@@ -133,6 +133,20 @@ class Settings:
     demo_password: str = os.getenv("DEMO_PASSWORD", "Demo@12345")
     rate_limit_per_minute: int = _int("RATE_LIMIT_PER_MINUTE", 180)
 
+    # LangSmith observability and evaluation (optional; safe no-op without a key).
+    langsmith_api_key: str = os.getenv("LANGSMITH_API_KEY") or os.getenv("LANGCHAIN_API_KEY", "")
+    langsmith_project: str = (
+        os.getenv("LANGSMITH_PROJECT") or os.getenv("LANGCHAIN_PROJECT") or "investwise-ai"
+    )
+    langsmith_endpoint: str = (
+        os.getenv("LANGSMITH_ENDPOINT")
+        or os.getenv("LANGCHAIN_ENDPOINT")
+        or "https://api.smith.langchain.com"
+    )
+    langsmith_dataset_name: str = os.getenv("LANGSMITH_DATASET", "investwise-golden-evaluation")
+    langsmith_eval_experiment: str = os.getenv("LANGSMITH_EVAL_EXPERIMENT", "investwise-golden-eval")
+    langsmith_tracing_v2: bool = _bool("LANGCHAIN_TRACING_V2", False) or _bool("LANGSMITH_TRACING", False)
+
     # Password reset (email delivery via SMTP).
     app_base_url: str = os.getenv("APP_BASE_URL", "http://localhost:5173").rstrip("/")
     password_reset_expire_minutes: int = _int("PASSWORD_RESET_EXPIRE_MINUTES", 30)

@@ -271,7 +271,7 @@ export default function BrokerImportPage() {
       <section className="page-hero compact">
         <div>
           <span className="eyebrow">Wealth management · Multi-broker import</span>
-          <h2>Import Broker Statements</h2>
+          <h2>Portfolio Import</h2>
           <p>
             Upload a stock or mutual-fund statement from ICICI Direct, Zerodha, Groww, Angel One,
             Upstox, HDFC Securities or another broker. Parse and review before saving: broker-wise

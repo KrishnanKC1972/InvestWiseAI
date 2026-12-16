@@ -15,7 +15,6 @@ const LoginPage = lazy(() => import("./pages/LoginPage"));
 const LongTermPage = lazy(() => import("./pages/LongTermPage"));
 const MutualFundsPage = lazy(() => import("./pages/MutualFundsPage"));
 const NotFoundPage = lazy(() => import("./pages/NotFoundPage"));
-const PortfolioPage = lazy(() => import("./pages/PortfolioPage"));
 const ProfilePage = lazy(() => import("./pages/ProfilePage"));
 const PropertiesPage = lazy(() => import("./pages/PropertiesPage"));
 const RetirementPage = lazy(() => import("./pages/RetirementPage"));
@@ -39,7 +38,6 @@ export default function App() {
         <Route path="/reset-password" element={<LoginPage />} />
         <Route element={<RequireAuth />}>
           <Route path="/dashboard" element={<DashboardPage />} />
-          <Route path="/portfolio" element={<PortfolioPage />} />
           <Route path="/broker-import" element={<BrokerImportPage />} />
           <Route path="/broker-portfolio" element={<ConsolidatedPortfolioPage />} />
           <Route path="/wealth" element={<WealthPage />} />

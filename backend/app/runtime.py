@@ -29,6 +29,7 @@ def runtime_info() -> dict:
         "openpyxl": module_available("openpyxl"),
         "langgraph": module_available("langgraph"),
         "langchain_core": module_available("langchain_core"),
+        "langsmith": module_available("langsmith"),
         "chromadb": module_available("chromadb"),
         "pypdf": module_available("pypdf"),
     }

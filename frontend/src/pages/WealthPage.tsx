@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
 import {
@@ -21,10 +21,13 @@ import {
   Brain,
   Camera,
   Download,
+  Pencil,
   RefreshCw,
+  Save,
   Scale,
   Target,
   Wallet,
+  X,
 } from "lucide-react";
 import {
   ApiError,
@@ -38,8 +41,9 @@ import {
   generateAIPlan,
   getWealthHealth,
   getWealthSnapshots,
+  http,
 } from "../api";
-import type { AIPlan, WealthHealth, WealthRatio, WealthSnapshot } from "../types";
+import type { AIPlan, ProfileResponse, RiskQuestion, WealthHealth, WealthRatio, WealthSnapshot } from "../types";
 import { EmptyState, ErrorBanner, Loading, Notice, SectionHeader } from "../components/ui";
 import { MetricGrid, MetricTile } from "../components/forms";
 
@@ -72,6 +76,34 @@ function formatRatio(ratio: WealthRatio): string {
   return `${ratio.value.toFixed(2)} ${ratio.unit}`;
 }
 
+interface RiskProfileFormState {
+  age: string;
+  annual_income: string;
+  investable_surplus: string;
+  goals: string;
+  horizon_years: string;
+  emergency_fund_months: string;
+  obligations: string;
+  existing_investments: string;
+  liabilities: string;
+  experience: string;
+  liquidity_need: string;
+}
+
+const RISK_DEFAULTS: RiskProfileFormState = {
+  age: "35",
+  annual_income: "1500000",
+  investable_surplus: "300000",
+  goals: "Retirement, Long-term wealth creation",
+  horizon_years: "7",
+  emergency_fund_months: "6",
+  obligations: "low",
+  existing_investments: "0",
+  liabilities: "0",
+  experience: "beginner",
+  liquidity_need: "medium",
+};
+
 export default function WealthPage() {
   const [health, setHealth] = useState<WealthHealth | null>(null);
   const [snapshots, setSnapshots] = useState<WealthSnapshot[]>([]);
@@ -81,9 +113,16 @@ export default function WealthPage() {
   const [message, setMessage] = useState<string | null>(null);
   const [aiPlan, setAiPlan] = useState<AIPlan | null>(null);
   const [aiBusy, setAiBusy] = useState(false);
+  const [riskOpen, setRiskOpen] = useState(false);
+  const [riskLoading, setRiskLoading] = useState(false);
+  const [riskBusy, setRiskBusy] = useState(false);
+  const [riskError, setRiskError] = useState<string | null>(null);
+  const [riskQuestionnaire, setRiskQuestionnaire] = useState<RiskQuestion[]>([]);
+  const [riskForm, setRiskForm] = useState<RiskProfileFormState>(RISK_DEFAULTS);
+  const [riskAnswers, setRiskAnswers] = useState<Record<string, number>>({});
 
-  async function load() {
-    setLoading(true);
+  async function load(showLoader = true) {
+    if (showLoader) setLoading(true);
     setError(null);
     try {
       const [healthResult, snapshotResult] = await Promise.all([getWealthHealth(), getWealthSnapshots()]);
@@ -97,8 +136,75 @@ export default function WealthPage() {
   }
 
   useEffect(() => {
-    load();
+    void load();
   }, []);
+
+  async function openRiskProfile() {
+    setRiskOpen(true);
+    setRiskLoading(true);
+    setRiskError(null);
+    try {
+      const response = await http.get<ProfileResponse>("/api/profile");
+      setRiskQuestionnaire(response.questionnaire || []);
+      const profile = response.profile;
+      if (profile) {
+        setRiskForm({
+          age: String(profile.age),
+          annual_income: String(profile.annual_income),
+          investable_surplus: String(profile.investable_surplus),
+          goals: (profile.goals || []).join(", "),
+          horizon_years: String(profile.horizon_years),
+          emergency_fund_months: String(profile.emergency_fund_months),
+          obligations: profile.obligations,
+          existing_investments: String(profile.existing_investments),
+          liabilities: String(profile.liabilities),
+          experience: profile.experience,
+          liquidity_need: profile.liquidity_need,
+        });
+        setRiskAnswers(profile.risk_answers || {});
+      } else {
+        setRiskForm(RISK_DEFAULTS);
+        setRiskAnswers({});
+      }
+    } catch (err) {
+      setRiskError(err instanceof ApiError ? err.message : "Could not load your risk profile.");
+    } finally {
+      setRiskLoading(false);
+    }
+  }
+
+  async function saveRiskProfile(event: FormEvent) {
+    event.preventDefault();
+    setRiskBusy(true);
+    setRiskError(null);
+    try {
+      const response = await http.put<ProfileResponse>("/api/profile", {
+        age: Number(riskForm.age),
+        annual_income: Number(riskForm.annual_income),
+        investable_surplus: Number(riskForm.investable_surplus),
+        goals: riskForm.goals.split(",").map((goal) => goal.trim()).filter(Boolean),
+        horizon_years: Number(riskForm.horizon_years),
+        emergency_fund_months: Number(riskForm.emergency_fund_months),
+        obligations: riskForm.obligations,
+        existing_investments: Number(riskForm.existing_investments || 0),
+        liabilities: Number(riskForm.liabilities || 0),
+        experience: riskForm.experience,
+        liquidity_need: riskForm.liquidity_need,
+        risk_answers: riskAnswers,
+      });
+      setRiskOpen(false);
+      setMessage(`Risk profile updated — ${response.assessment?.risk_category ?? "saved"}. Financial health recalculated.`);
+      await load(false);
+    } catch (err) {
+      setRiskError(err instanceof ApiError ? err.message : "Could not save your risk profile.");
+    } finally {
+      setRiskBusy(false);
+    }
+  }
+
+  function updateRiskForm(key: keyof RiskProfileFormState, value: string) {
+    setRiskForm((current) => ({ ...current, [key]: value }));
+  }
 
   async function saveSnapshot() {
     setBusy(true);
@@ -171,7 +277,10 @@ export default function WealthPage() {
           <div className="hero-badges">
             {health ? (
               <>
-                <span className="badge tone-blue">Risk: {health.investor.risk_category}</span>
+                <span className="badge tone-blue">Risk profile: {health.investor.risk_category}</span>
+                <span className="badge tone-slate">
+                  Tolerance {health.investor.tolerance_score ?? "—"} / Capacity {health.investor.capacity_score ?? "—"}
+                </span>
                 <span className={`badge tone-${health.health_grade === "Strong" ? "green" : health.health_grade === "Fair" ? "amber" : "red"}`}>
                   Health: {health.health_score ?? "—"} · {health.health_grade}
                 </span>
@@ -182,7 +291,10 @@ export default function WealthPage() {
           </div>
         </div>
         <div className="form-actions">
-          <button className="button secondary" onClick={load} disabled={busy}><RefreshCw size={16} /> Refresh</button>
+          <button className="button secondary" onClick={openRiskProfile} disabled={busy || riskLoading}>
+            <Pencil size={16} /> Update risk profile
+          </button>
+          <button className="button secondary" onClick={() => load()} disabled={busy}><RefreshCw size={16} /> Refresh</button>
           <button className="button ghost" onClick={saveSnapshot} disabled={busy}><Camera size={16} /> Save snapshot</button>
           <button className="button ghost" onClick={() => downloadReport("pdf")} disabled={busy}><Download size={16} /> PDF</button>
           <button className="button ghost" onClick={() => downloadReport("excel")} disabled={busy}><Download size={16} /> Excel</button>
@@ -284,7 +396,13 @@ export default function WealthPage() {
             </Notice>
           ) : null}
           {!health.investor.profile_complete ? (
-            <Notice tone="warn">Your risk profile is incomplete. <Link to="/profile">Complete the questionnaire</Link> for suitability-aware allocation.</Notice>
+            <Notice tone="warn">
+              Your risk profile is incomplete.{" "}
+              <button type="button" className="button ghost small" onClick={openRiskProfile}>
+                Complete the questionnaire
+              </button>{" "}
+              for suitability-aware allocation.
+            </Notice>
           ) : null}
 
           <section className="grid-2">
@@ -586,7 +704,7 @@ export default function WealthPage() {
               <Link className="wealth-link-card" to="/assets"><strong>Other Investments & Assets</strong><span>{health.assets.count} assets · {formatCurrency(health.assets.totals.total_current_value + (health.insurance?.totals.total_current_value ?? 0))} (incl. insurance investments)</span></Link>
               <Link className="wealth-link-card" to="/loans"><strong>Loans & Financial Liabilities</strong><span>{health.loans.count} loans · {formatCurrency(health.loans.summary.total_outstanding)} outstanding</span></Link>
               <Link className="wealth-link-card" to="/retirement"><strong>Retirement Planning & Pension</strong><span>{health.pensions.length} pension schemes recorded</span></Link>
-              <Link className="wealth-link-card" to="/portfolio"><strong>Equity Portfolio</strong><span>{formatNumber(Number(health.equity.summary.holdings_count || 0), 0)} holdings · {formatCurrency(Number(health.equity.summary.total_market_value || 0))}</span></Link>
+              <Link className="wealth-link-card" to="/dashboard"><strong>Equity Portfolio</strong><span>{formatNumber(Number(health.equity.summary.holdings_count || 0), 0)} holdings · {formatCurrency(Number(health.equity.summary.total_market_value || 0))} · add holdings on Equity Portfolio</span></Link>
               <Link className="wealth-link-card" to="/long-term"><strong>Top 30 Long-Term Stocks</strong><span>Large / Mid / Small-cap fundamental screen</span></Link>
             </div>
           </section>
@@ -599,6 +717,129 @@ export default function WealthPage() {
           </section>
         </>
       )}
+
+      {riskOpen ? (
+        <div className="modal-backdrop" onClick={() => setRiskOpen(false)}>
+          <div
+            className="modal"
+            style={{ maxWidth: 920, width: "94vw", maxHeight: "88vh", overflowY: "auto" }}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="modal-head">
+              <div>
+                <span className="eyebrow">Risk profile</span>
+                <h3>Update risk profile</h3>
+                <p>Update your financial profile and questionnaire answers. The classification and financial health dashboard will be recalculated.</p>
+              </div>
+              <button className="icon-button" onClick={() => setRiskOpen(false)} aria-label="Close">
+                <X size={18} />
+              </button>
+            </div>
+            {riskError ? <div className="alert alert-error">{riskError}</div> : null}
+            {riskLoading ? (
+              <Loading label="Loading your risk profile…" />
+            ) : (
+              <form className="form-stack" onSubmit={saveRiskProfile}>
+                <div className="form-grid">
+                  <label>
+                    <span>Age</span>
+                    <input type="number" min="18" max="100" value={riskForm.age} onChange={(event) => updateRiskForm("age", event.target.value)} required />
+                  </label>
+                  <label>
+                    <span>Annual income (INR)</span>
+                    <input type="number" min="0" step="1000" value={riskForm.annual_income} onChange={(event) => updateRiskForm("annual_income", event.target.value)} required />
+                  </label>
+                  <label>
+                    <span>Investable surplus / year (INR)</span>
+                    <input type="number" min="0" step="1000" value={riskForm.investable_surplus} onChange={(event) => updateRiskForm("investable_surplus", event.target.value)} required />
+                  </label>
+                  <label>
+                    <span>Investment horizon (years)</span>
+                    <input type="number" min="0" max="60" step="0.5" value={riskForm.horizon_years} onChange={(event) => updateRiskForm("horizon_years", event.target.value)} required />
+                  </label>
+                  <label>
+                    <span>Emergency fund (months of expenses)</span>
+                    <input type="number" min="0" max="60" step="0.5" value={riskForm.emergency_fund_months} onChange={(event) => updateRiskForm("emergency_fund_months", event.target.value)} required />
+                  </label>
+                  <label>
+                    <span>Financial obligations</span>
+                    <select value={riskForm.obligations} onChange={(event) => updateRiskForm("obligations", event.target.value)}>
+                      <option value="none">None</option>
+                      <option value="low">Low</option>
+                      <option value="moderate">Moderate</option>
+                      <option value="high">High</option>
+                      <option value="very_high">Very high</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span>Liabilities (INR)</span>
+                    <input type="number" min="0" value={riskForm.liabilities} onChange={(event) => updateRiskForm("liabilities", event.target.value)} />
+                  </label>
+                  <label>
+                    <span>Investment experience</span>
+                    <select value={riskForm.experience} onChange={(event) => updateRiskForm("experience", event.target.value)}>
+                      <option value="none">None</option>
+                      <option value="beginner">Beginner</option>
+                      <option value="intermediate">Intermediate</option>
+                      <option value="advanced">Advanced</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span>Liquidity requirement</span>
+                    <select value={riskForm.liquidity_need} onChange={(event) => updateRiskForm("liquidity_need", event.target.value)}>
+                      <option value="low">Low</option>
+                      <option value="medium">Medium</option>
+                      <option value="high">High</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span>Existing investments (INR)</span>
+                    <input type="number" min="0" value={riskForm.existing_investments} onChange={(event) => updateRiskForm("existing_investments", event.target.value)} />
+                  </label>
+                  <label className="span-2">
+                    <span>Goals (comma separated)</span>
+                    <input value={riskForm.goals} onChange={(event) => updateRiskForm("goals", event.target.value)} />
+                  </label>
+                </div>
+                <SectionHeader
+                  title="Risk tolerance questionnaire"
+                  subtitle={`${Object.keys(riskAnswers).length}/${riskQuestionnaire.length} answered. At least four are required for a classification.`}
+                />
+                <div className="question-list">
+                  {riskQuestionnaire.map((question, index) => (
+                    <div className="question" key={question.id}>
+                      <div className="question-head">
+                        <span>{String(index + 1).padStart(2, "0")}</span>
+                        <p>{question.prompt}</p>
+                        {riskAnswers[question.id] !== undefined ? <span className="badge tone-green">Answered</span> : null}
+                      </div>
+                      <div className="option-grid">
+                        {question.options.map((option) => (
+                          <button
+                            type="button"
+                            key={option.label}
+                            className={`option-button ${riskAnswers[question.id] === option.score ? "selected" : ""}`}
+                            onClick={() => setRiskAnswers((current) => ({ ...current, [question.id]: option.score }))}
+                          >
+                            <span>{option.label}</span>
+                            <small>{option.score}/4</small>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="form-actions">
+                  <button type="button" className="button ghost" onClick={() => setRiskOpen(false)}>Cancel</button>
+                  <button type="submit" className="button primary" disabled={riskBusy}>
+                    <Save size={16} /> {riskBusy ? "Saving…" : "Save & recalculate"}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

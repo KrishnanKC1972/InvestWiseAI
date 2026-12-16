@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 import httpx
 
 from ..config import settings
+from ..services.observability import trace_run
 
 logger = logging.getLogger("investwise.llm")
 
@@ -238,6 +239,20 @@ def available_providers() -> dict:
     }
 
 
+def _trace_outputs(result: LLMResult | None) -> dict:
+    if result is None:
+        return {"used": False, "reason": "llm_disabled_or_not_configured"}
+    return {
+        "used": bool(result.text),
+        "provider": result.provider,
+        "model": result.model,
+        "text_preview": (result.text or "")[:2000],
+        "error": result.error,
+        "error_kind": result.error_kind,
+        "attempts": result.attempts,
+    }
+
+
 def generate(system: str, user: str) -> LLMResult | None:
     """Generate text using the configured provider chain with retries/fallback.
 
@@ -249,41 +264,57 @@ def generate(system: str, user: str) -> LLMResult | None:
         return None
 
     chain = settings.llm_provider_chain()
-    if not chain:
-        return LLMResult(None, "none", "", "No supported LLM provider configured", error_kind="config")
-
-    attempts: list[dict] = []
-    last: LLMResult | None = None
-    for provider in chain:
-        model = settings.provider_model(provider)
-        if not settings.provider_key(provider):
-            _record(attempts, provider, model, None, "API key not configured")
-            continue
-        remaining = _cooldown_active(provider)
-        if remaining > 0:
-            _record(attempts, provider, model, None, f"In quota cooldown for {remaining:.0f}s")
-            continue
-        result = _call_provider(provider, model, system, user)
-        attempts.extend(result.attempts)
-        if result.text:
-            result.attempts = attempts
+    with trace_run(
+        "llm.generate",
+        run_type="llm",
+        inputs={"system": system[:2000], "user": user[:8000]},
+        metadata={
+            "primary_provider": settings.llm_primary_provider,
+            "fallback_enabled": settings.llm_enable_fallback,
+            "configured_chain": chain,
+            "temperature": settings.temperature,
+        },
+        tags=["llm", "investwise"],
+    ) as span:
+        if not chain:
+            result = LLMResult(None, "none", "", "No supported LLM provider configured", error_kind="config")
+            span.add_outputs(_trace_outputs(result))
             return result
-        last = result
-        logger.warning("llm_provider_failed provider=%s kind=%s error=%s", provider, result.error_kind, result.error)
-        if result.error_kind == "auth" and not settings.llm_fallback_on_auth_error:
-            break
-        if result.error_kind == "bad_request" and not settings.llm_fallback_on_bad_request:
-            break
-        if result.error_kind in {"config", "unsupported"}:
-            break
 
-    if last is None:
-        last = LLMResult(
-            None,
-            settings.llm_primary_provider,
-            settings.provider_model(settings.llm_primary_provider),
-            "No provider with a configured API key was available",
-            error_kind="config",
-        )
-    last.attempts = attempts
-    return last
+        attempts: list[dict] = []
+        last: LLMResult | None = None
+        for provider in chain:
+            model = settings.provider_model(provider)
+            if not settings.provider_key(provider):
+                _record(attempts, provider, model, None, "API key not configured")
+                continue
+            remaining = _cooldown_active(provider)
+            if remaining > 0:
+                _record(attempts, provider, model, None, f"In quota cooldown for {remaining:.0f}s")
+                continue
+            result = _call_provider(provider, model, system, user)
+            attempts.extend(result.attempts)
+            if result.text:
+                result.attempts = attempts
+                span.add_outputs(_trace_outputs(result))
+                return result
+            last = result
+            logger.warning("llm_provider_failed provider=%s kind=%s error=%s", provider, result.error_kind, result.error)
+            if result.error_kind == "auth" and not settings.llm_fallback_on_auth_error:
+                break
+            if result.error_kind == "bad_request" and not settings.llm_fallback_on_bad_request:
+                break
+            if result.error_kind in {"config", "unsupported"}:
+                break
+
+        if last is None:
+            last = LLMResult(
+                None,
+                settings.llm_primary_provider,
+                settings.provider_model(settings.llm_primary_provider),
+                "No provider with a configured API key was available",
+                error_kind="config",
+            )
+        last.attempts = attempts
+        span.add_outputs(_trace_outputs(last))
+        return last

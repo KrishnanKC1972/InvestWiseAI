@@ -2,7 +2,6 @@ import { useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import {
   BookOpen,
-  Briefcase,
   Building2,
   CreditCard,
   HeartPulse,
@@ -26,16 +25,15 @@ import { useAuth } from "../auth";
 import FloatingAdvisor from "./FloatingAdvisor";
 
 const NAV = [
-  { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { to: "/wealth", label: "Financial Health", icon: HeartPulse },
-  { to: "/portfolio", label: "Portfolio", icon: Briefcase },
-  { to: "/broker-import", label: "Broker Import", icon: Upload },
+  { to: "/broker-import", label: "Portfolio Import", icon: Upload },
+  { to: "/dashboard", label: "Equity Portfolio", icon: LayoutDashboard },
+  { to: "/mutual-funds", label: "Mutual Funds Portfolio", icon: PieChart },
   { to: "/broker-portfolio", label: "Consolidated Portfolio", icon: Layers },
-  { to: "/mutual-funds", label: "Mutual Funds", icon: PieChart },
   { to: "/properties", label: "Properties", icon: Home },
   { to: "/assets", label: "Other Assets", icon: Building2 },
   { to: "/loans", label: "Loans", icon: CreditCard },
-  { to: "/retirement", label: "Retirement", icon: PiggyBank },
+  { to: "/retirement", label: "Retirement Planning", icon: PiggyBank },
   { to: "/long-term", label: "Long-Term 30", icon: Target },
   { to: "/chat", label: "Advisory Chat", icon: MessageSquare },
   { to: "/profile", label: "Risk Profile", icon: Shield },
@@ -44,16 +42,15 @@ const NAV = [
 ];
 
 const TITLES: Record<string, string> = {
-  "/dashboard": "Portfolio command centre",
+  "/dashboard": "Equity Portfolio",
   "/wealth": "My Financial Health & Wealth Management Dashboard",
-  "/portfolio": "Holdings & performance",
-  "/broker-import": "Import broker statements",
+  "/broker-import": "Portfolio Import",
   "/broker-portfolio": "Broker-wise & consolidated portfolio",
-  "/mutual-funds": "Mutual Fund Portfolio & Analysis",
+  "/mutual-funds": "Mutual Funds Portfolio",
   "/properties": "Properties & real estate",
   "/assets": "Other Investments & Assets",
   "/loans": "Loans & Financial Liabilities",
-  "/retirement": "Retirement Planning & Pension Calculator",
+  "/retirement": "Retirement Planning",
   "/long-term": "Top 30 long-term fundamental screen",
   "/chat": "Grounded advisory chat",
   "/profile": "Investor risk profile",
