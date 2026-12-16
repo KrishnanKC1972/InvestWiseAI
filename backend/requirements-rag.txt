@@ -1,0 +1,8 @@
+# Optional: full ChromaDB vector index for AgenticRAG.
+#
+# ChromaDB depends on onnxruntime, which currently has no CPython 3.15 Windows
+# wheel. Install this file only with the supported Python 3.13/3.14 environment
+# (for example the project-root .venv). On Python 3.15 the application still runs
+# and uses its deterministic keyword-retrieval fallback.
+-r requirements.txt
+chromadb==1.5.9

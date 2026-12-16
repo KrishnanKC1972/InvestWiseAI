@@ -1,0 +1,26 @@
+# Backend runtime dependencies
+fastapi==0.165.0
+uvicorn[standard]==0.54.0
+pydantic==2.14.4
+PyJWT==2.15.1
+python-multipart==0.0.34
+python-dotenv==1.2.4
+pandas==3.1.1
+numpy==2.5.4
+openpyxl==3.1.5
+xlrd==2.0.2
+httpx==0.28.1
+langgraph==1.2.24
+langchain-core==1.8.4
+yfinance==1.8.0
+pypdf==7.1.1
+reportlab==4.4.4
+
+# Test tooling
+pytest==9.2.0
+
+# Vector RAG (ChromaDB) is optional. Chroma pulls onnxruntime, which has no
+# CPython 3.15 Windows wheel yet. On Python 3.15 the app automatically uses the
+# deterministic keyword-retrieval fallback. On Python 3.13/3.14 install
+# requirements-rag.txt for the full ChromaDB index.
+chromadb==1.5.9; python_version < "3.15"

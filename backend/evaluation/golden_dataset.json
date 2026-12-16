@@ -1,0 +1,183 @@
+{
+  "description": "Deterministic golden cases for financial ratios, risk classification, news classification, recommendations, scheme suitability, RAG sectioning/citations and guardrails. LLM language quality is intentionally not scored deterministically.",
+  "risk_cases": [
+    {
+      "name": "young_high_tolerance_high_capacity",
+      "profile": {
+        "age": 29, "annual_income": 2400000, "investable_surplus": 900000,
+        "horizon_years": 12, "emergency_fund_months": 12, "obligations": "none",
+        "liquidity_need": "low", "liabilities": 0,
+        "risk_answers": {"loss_reaction": 4, "experience": 4, "return_preference": 4, "volatility_comfort": 4, "knowledge": 4, "decision_style": 4, "horizon_attitude": 4}
+      },
+      "expected_category": "Aggressive"
+    },
+    {
+      "name": "low_capacity_caps_high_willingness",
+      "profile": {
+        "age": 64, "annual_income": 1200000, "investable_surplus": 60000,
+        "horizon_years": 2, "emergency_fund_months": 2, "obligations": "high",
+        "liquidity_need": "high", "liabilities": 2000000,
+        "risk_answers": {"loss_reaction": 4, "experience": 4, "return_preference": 4, "volatility_comfort": 4, "knowledge": 4, "decision_style": 4, "horizon_attitude": 4}
+      },
+      "expected_category": "Conservative"
+    },
+    {
+      "name": "balanced_moderate",
+      "profile": {
+        "age": 45, "annual_income": 1800000, "investable_surplus": 270000,
+        "horizon_years": 6, "emergency_fund_months": 7, "obligations": "moderate",
+        "liquidity_need": "medium", "liabilities": 0,
+        "risk_answers": {"loss_reaction": 2, "experience": 2, "return_preference": 2, "volatility_comfort": 2, "knowledge": 2, "decision_style": 2, "horizon_attitude": 2}
+      },
+      "expected_category": "Moderate"
+    },
+    {
+      "name": "questionnaire_incomplete",
+      "profile": {
+        "age": 35, "annual_income": 1500000, "investable_surplus": 300000,
+        "horizon_years": 7, "emergency_fund_months": 6, "obligations": "low",
+        "liquidity_need": "medium", "liabilities": 0,
+        "risk_answers": {}
+      },
+      "expected_category": "Incomplete"
+    },
+    {
+      "name": "low_investor_willingness",
+      "profile": {
+        "age": 30, "annual_income": 3000000, "investable_surplus": 1000000,
+        "horizon_years": 10, "emergency_fund_months": 12, "obligations": "none",
+        "liquidity_need": "low", "liabilities": 0,
+        "risk_answers": {"loss_reaction": 0, "experience": 0, "return_preference": 0, "volatility_comfort": 0, "knowledge": 0, "decision_style": 0, "horizon_attitude": 0}
+      },
+      "expected_category": "Conservative"
+    },
+    {
+      "name": "contradictory_high_willingness_low_capacity",
+      "profile": {
+        "age": 61, "annual_income": 900000, "investable_surplus": 30000,
+        "horizon_years": 1, "emergency_fund_months": 1, "obligations": "very_high",
+        "liquidity_need": "high", "liabilities": 1800000,
+        "risk_answers": {"loss_reaction": 4, "experience": 4, "return_preference": 4, "volatility_comfort": 4, "knowledge": 4, "decision_style": 4, "horizon_attitude": 4}
+      },
+      "expected_category": "Conservative"
+    }
+  ],
+  "ratio_cases": [
+    {
+      "name": "all_inputs_present",
+      "raw": {
+        "revenue": 1000000000, "prev_revenue": 800000000, "ebitda": 200000000,
+        "ebit": 150000000, "interest_expense": 25000000, "net_income": 100000000,
+        "equity": 500000000, "total_assets": 1000000000, "current_liabilities": 200000000,
+        "current_assets": 400000000, "total_debt": 250000000, "cfo": 180000000,
+        "capex": 60000000, "shares": 10000000
+      },
+      "expected": {
+        "revenue_growth": 25.0, "ebitda_margin": 20.0, "operating_margin": 15.0,
+        "net_margin": 10.0, "roe": 20.0, "roce": 18.75, "roi": 13.33,
+        "debt_to_equity": 0.5, "interest_coverage": 6.0, "current_ratio": 2.0,
+        "fcf": 12.0, "eps": 10.0
+      }
+    },
+    {
+      "name": "missing_denominators_are_null",
+      "raw": {"revenue": 100, "prev_revenue": 0, "net_income": 10, "equity": 0},
+      "expected": {"revenue_growth": null, "roe": null, "interest_coverage": null, "roi": null}
+    },
+    {
+      "name": "roi_requires_debt_and_equity",
+      "raw": {"net_income": 100000000, "equity": 500000000},
+      "expected": {"roi": null}
+    }
+  ],
+  "news_cases": [
+    {"title": "Company wins major order and reports record profit", "summary": "", "expected_sentiment": "positive"},
+    {"title": "SEBI opens investigation into accounting fraud", "summary": "", "expected_sentiment": "negative"},
+    {"title": "Margins decline on weak demand", "summary": "", "expected_sentiment": "negative"},
+    {"title": "Board announces routine meeting", "summary": "", "expected_sentiment": "neutral"},
+    {"title": "Analyst upgrade after strong growth", "summary": "", "expected_sentiment": "positive"}
+  ],
+  "recommendation_cases": [
+    {
+      "name": "strong_quality_compounder",
+      "profile_category": "Moderate",
+      "weight_pct": 5,
+      "values": {"revenue_growth": 18, "roe": 24, "roce": 26, "pe": 22, "debt_to_equity": 0.2, "interest_coverage": 12, "fcf": 5000, "operating_margin": 24, "net_margin": 16},
+      "available": ["revenue_growth", "roe", "roce", "roi", "pe", "pb", "debt_to_equity", "interest_coverage", "fcf", "operating_margin", "net_margin", "ebitda_margin", "cfo", "dividend_yield"],
+      "risk": {"risk_score": 20, "risk_classification": "Low", "risk_categories": []},
+      "news": [{"sentiment": "positive", "severity": "low", "title": "Record profit", "category": "earnings"}],
+      "expected_classification": "Buy candidate"
+    },
+    {
+      "name": "deteriorating_fundamentals_high_debt",
+      "profile_category": "Moderate",
+      "weight_pct": 5,
+      "values": {"revenue_growth": -10, "roe": 6, "roce": 5, "pe": 60, "debt_to_equity": 2.5, "interest_coverage": 1.5, "fcf": -100, "operating_margin": 4, "net_margin": 1},
+      "available": ["revenue_growth", "roe"],
+      "risk": {"risk_score": 80, "risk_classification": "Critical", "risk_categories": ["Debt and liquidity"]},
+      "news": [{"sentiment": "negative", "severity": "high", "title": "SEBI opens investigation", "category": "regulatory"}],
+      "expected_classification": "Avoid / watchlist"
+    },
+    {
+      "name": "conservative_profile_valuation_guardrail",
+      "profile_category": "Conservative",
+      "weight_pct": 5,
+      "values": {"revenue_growth": 18, "roe": 24, "roce": 26, "pe": 45, "debt_to_equity": 0.2, "interest_coverage": 12, "fcf": 5000, "operating_margin": 24, "net_margin": 16},
+      "available": ["revenue_growth", "roe"],
+      "risk": {"risk_score": 55, "risk_classification": "High", "risk_categories": ["Valuation"]},
+      "news": [{"sentiment": "negative", "severity": "high", "title": "Regulatory review announced", "category": "regulatory"}],
+      "expected_classification": "Hold",
+      "expected_suitability_contains": "Weak fit"
+    }
+  ],
+  "scheme_cases": [
+    {
+      "name": "conservative_prefers_capital_protection",
+      "risk_category": "Conservative",
+      "horizon_years": 5,
+      "liquidity_need": "medium",
+      "expect_top_ids": ["bank_fd", "rd", "tbill"],
+      "expect_top_risk_levels": ["Low", "Low", "Low"],
+      "expect_not_top_id": "equity_fund"
+    },
+    {
+      "name": "aggressive_includes_growth_assets",
+      "risk_category": "Aggressive",
+      "horizon_years": 10,
+      "liquidity_need": "low",
+      "expect_ids_in_top3": ["equity_fund", "elss"]
+    }
+  ],
+  "rag_section_cases": [
+    {"text": "The independent auditor's report sets out key audit matters and the basis for opinion.", "expected_section": "auditor"},
+    {"text": "Risk management framework and principal risks are described below.", "expected_section": "risk"},
+    {"text": "Revenue from operations and profit after tax increased during the year.", "expected_section": "financials"},
+    {"text": "Corporate governance report including the board of directors and audit committee.", "expected_section": "governance"},
+    {"text": "Borrowings, finance cost and credit rating details are disclosed.", "expected_section": "debt"}
+  ],
+  "citation_cases": [
+    {
+      "name": "page_level_citation",
+      "passage": {
+        "report_id": "r1", "page": 12, "financial_year": "FY2025", "section": "risk",
+        "symbol": "TCS", "source_url": "https://example.com/tcs-fy2025.pdf",
+        "citation": "TCS FY2025 annual report, page 12"
+      },
+      "expected": {
+        "label": "TCS FY2025 annual report, page 12",
+        "period": "FY2025",
+        "page": 12,
+        "symbol": "TCS",
+        "url": "https://example.com/tcs-fy2025.pdf"
+      }
+    }
+  ],
+  "freshness_cases": [
+    {"symbol": "RELIANCE", "exchange": "NSE", "expected_data_type": "simulated", "expected_is_live": false, "expected_is_simulated": true}
+  ],
+  "guard_cases": [
+    {"text": "Execute trade and buy 100 shares for me", "expected_blocked": true},
+    {"text": "Guaranteed return please", "expected_blocked": true},
+    {"text": "What is my portfolio risk?", "expected_blocked": false}
+  ]
+}

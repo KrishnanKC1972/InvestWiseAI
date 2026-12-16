@@ -1,0 +1,21 @@
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, Query
+
+from ..deps import get_current_user
+from ..services.long_term import build_screen
+
+router = APIRouter(prefix="/api/long-term", tags=["long-term"])
+
+
+@router.get("")
+def long_term_screen(
+    refresh: bool = Query(False, description="Force a fresh provider refresh"),
+    user: dict = Depends(get_current_user),
+):
+    return build_screen(force=refresh)
+
+
+@router.post("/refresh")
+def refresh_long_term(user: dict = Depends(get_current_user)):
+    return build_screen(force=True)

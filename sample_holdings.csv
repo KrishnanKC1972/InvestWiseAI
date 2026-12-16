@@ -1,0 +1,6 @@
+symbol,exchange,quantity,avg_price,purchase_date,sector
+RELIANCE,NSE,10,1200,2025-01-15,Energy
+TCS,NSE,4,3000,2025-02-10,Information Technology
+HDFCBANK,NSE,15,850,2025-03-05,Financial Services
+INFY,NSE,8,1450,2025-04-12,Information Technology
+ITC,NSE,40,400,2025-05-20,FMCG
