@@ -36,6 +36,7 @@ export default function App() {
     <Suspense fallback={<div className="screen-loader"><Loading /></div>}>
       <Routes>
         <Route path="/login" element={token ? <Navigate to="/dashboard" replace /> : <LoginPage />} />
+        <Route path="/reset-password" element={<LoginPage />} />
         <Route element={<RequireAuth />}>
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/portfolio" element={<PortfolioPage />} />

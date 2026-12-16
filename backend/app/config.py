@@ -132,6 +132,17 @@ class Settings:
     demo_email: str = os.getenv("DEMO_EMAIL", "demo@investwise.local")
     demo_password: str = os.getenv("DEMO_PASSWORD", "Demo@12345")
     rate_limit_per_minute: int = _int("RATE_LIMIT_PER_MINUTE", 180)
+
+    # Password reset (email delivery via SMTP).
+    app_base_url: str = os.getenv("APP_BASE_URL", "http://localhost:5173").rstrip("/")
+    password_reset_expire_minutes: int = _int("PASSWORD_RESET_EXPIRE_MINUTES", 30)
+    smtp_host: str = os.getenv("SMTP_HOST", "")
+    smtp_port: int = _int("SMTP_PORT", 587)
+    smtp_username: str = os.getenv("SMTP_USERNAME", "")
+    smtp_password: str = os.getenv("SMTP_PASSWORD", "")
+    smtp_from: str = os.getenv("SMTP_FROM", "") or os.getenv("SMTP_USERNAME", "")
+    smtp_starttls: bool = _bool("SMTP_STARTTLS", True)
+    smtp_use_ssl: bool = _bool("SMTP_USE_SSL", False)
     report_max_mb: int = _int("REPORT_MAX_MB", 25)
     report_download_retries: int = _int("REPORT_DOWNLOAD_RETRIES", 3)
     allowed_report_hosts: list[str] = field(

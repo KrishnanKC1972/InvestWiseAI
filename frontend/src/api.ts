@@ -101,6 +101,18 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   return payload as T;
 }
 
+export function forgotPassword(email: string): Promise<{
+  message: string;
+  reset_url?: string;
+  reset_token?: string;
+}> {
+  return http.post("/api/auth/forgot-password", { email });
+}
+
+export function resetPassword(token: string, newPassword: string): Promise<{ message: string }> {
+  return http.post("/api/auth/reset-password", { token, new_password: newPassword });
+}
+
 export async function downloadFile(path: string, filename: string): Promise<void> {
   const token = getToken();
   const response = await fetch(path, {
