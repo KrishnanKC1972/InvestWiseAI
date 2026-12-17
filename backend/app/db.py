@@ -248,11 +248,14 @@ CREATE TABLE IF NOT EXISTS retirement_profile (
     retirement_monthly_expenses REAL,
     current_retirement_savings REAL,
     monthly_retirement_contribution REAL,
+    spouse_age INTEGER,
+    spouse_retirement_age INTEGER,
     spouse_monthly_income REAL NOT NULL DEFAULT 0,
     spouse_income_growth_pct REAL NOT NULL DEFAULT 6,
     spouse_income_in_retirement INTEGER NOT NULL DEFAULT 0,
     spouse_income_inflation_adjusted INTEGER NOT NULL DEFAULT 1,
     spouse_income_duration_years INTEGER,
+    children_json TEXT NOT NULL DEFAULT '[]',
     life_expectancy INTEGER,
     dependants INTEGER,
     desired_lifestyle TEXT,
@@ -266,6 +269,7 @@ CREATE TABLE IF NOT EXISTS retirement_profile (
 CREATE TABLE IF NOT EXISTS pension_schemes (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    owner TEXT NOT NULL DEFAULT 'self',
     scheme_type TEXT NOT NULL,
     name TEXT NOT NULL,
     provider TEXT,
@@ -518,16 +522,23 @@ def _migrate_retirement_profile(conn: sqlite3.Connection) -> None:
     if not columns:
         return
     additions = {
+        "spouse_age": "INTEGER",
+        "spouse_retirement_age": "INTEGER",
         "spouse_monthly_income": "REAL NOT NULL DEFAULT 0",
         "spouse_income_growth_pct": "REAL NOT NULL DEFAULT 6",
         "spouse_income_in_retirement": "INTEGER NOT NULL DEFAULT 0",
         "spouse_income_inflation_adjusted": "INTEGER NOT NULL DEFAULT 1",
         "spouse_income_duration_years": "INTEGER",
+        "children_json": "TEXT NOT NULL DEFAULT '[]'",
     }
     for name, sql_type in additions.items():
         if name not in columns:
             conn.execute(f"ALTER TABLE retirement_profile ADD COLUMN {name} {sql_type}")
     conn.commit()
+    pension_columns = _table_columns(conn, "pension_schemes")
+    if pension_columns and "owner" not in pension_columns:
+        conn.execute("ALTER TABLE pension_schemes ADD COLUMN owner TEXT NOT NULL DEFAULT 'self'")
+        conn.commit()
 
 
 def _migrate_mutual_funds(conn: sqlite3.Connection) -> None:

@@ -174,9 +174,10 @@ class Settings:
 
     # Long-term fundamental screen ("Top 30").
     long_term_universe_path: Path = _path(
-        "LONG_TERM_UNIVERSE_PATH", BACKEND_DIR / "data" / "long_term_universe.json"
+        "LONG_TERM_UNIVERSE_PATH", BACKEND_DIR / "app" / "defaults" / "long_term_universe.json"
     )
     long_term_cache_seconds: int = _int("LONG_TERM_CACHE_SECONDS", 21600)
+    long_term_build_timeout_seconds: int = _int("LONG_TERM_BUILD_TIMEOUT_SECONDS", 60)
     long_term_large_cap_crore: float = _float("LONG_TERM_LARGE_CAP_CRORE", 80000)
     long_term_mid_cap_crore: float = _float("LONG_TERM_MID_CAP_CRORE", 20000)
     long_term_small_cap_crore: float = _float("LONG_TERM_SMALL_CAP_CRORE", 2000)

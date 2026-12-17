@@ -648,11 +648,15 @@ export interface LongTermScreen {
   data_status: {
     verified_candidates: number;
     insufficient_or_excluded: number;
+    screened_count?: number;
+    timed_out?: boolean;
+    build_timeout_seconds?: number;
     market_provider: string;
     fundamentals_provider: string;
     large_cap_threshold_crore: number;
     mid_cap_threshold_crore: number;
     small_cap_floor_crore: number;
+    note?: string;
     notes: string[];
   };
   methodology: string;
@@ -885,6 +889,17 @@ export interface LoanSummaryResponse {
   notes: string[];
 }
 
+export interface ChildGoal {
+  name?: string | null;
+  age: number;
+  dependent: boolean;
+  education_cost: number;
+  foreign_studies_cost: number;
+  foreign_travel_cost: number;
+  marriage_cost: number;
+  notes?: string | null;
+}
+
 export interface RetirementProfile {
   current_age: number;
   retirement_age: number;
@@ -894,11 +909,16 @@ export interface RetirementProfile {
   retirement_monthly_expenses?: number | null;
   current_retirement_savings?: number | null;
   monthly_retirement_contribution?: number | null;
+  spouse_age?: number | null;
+  spouse_retirement_age?: number | null;
   spouse_monthly_income?: number | null;
   spouse_income_growth_pct?: number | null;
   spouse_income_in_retirement?: boolean;
   spouse_income_inflation_adjusted?: boolean;
   spouse_income_duration_years?: number | null;
+  children?: ChildGoal[];
+  number_of_children?: number;
+  dependent_children?: number;
   life_expectancy: number;
   dependants: number;
   desired_lifestyle: string;
@@ -911,6 +931,8 @@ export interface RetirementProfile {
 
 export interface PensionScheme {
   id: string;
+  owner?: string;
+  owner_label?: string;
   scheme_type: string;
   scheme_label: string;
   name: string;
@@ -967,12 +989,51 @@ export interface SpouseIncomeSensitivity {
   note: string;
 }
 
+export interface ChildGoalPlanGoal {
+  goal: string;
+  label: string;
+  target_age: number;
+  years_to_goal: number;
+  amount_today: number;
+  future_cost: number;
+  monthly_investment_required: number | null;
+}
+
+export interface ChildGoalPlan {
+  index: number;
+  name: string;
+  age: number;
+  dependent: boolean;
+  goals: ChildGoalPlanGoal[];
+  total_amount_today: number;
+  total_future_cost: number;
+  monthly_investment_required: number;
+  notes?: string | null;
+}
+
+export interface ChildrenPlan {
+  count: number;
+  dependent_count: number;
+  independent_count: number;
+  total_goal_amount_today: number;
+  total_future_cost: number;
+  total_monthly_investment_required: number;
+  immediate_cost_due_now: number;
+  assumptions: {
+    inflation_pct: number;
+    pre_retirement_return_pct: number;
+    goal_target_ages: Record<string, number>;
+  };
+  children: ChildGoalPlan[];
+}
+
 export interface RetirementPlan {
-  inputs: Record<string, number>;
-  sources: Record<string, number>;
+  inputs: Record<string, any>;
+  sources: Record<string, any>;
   scenarios: Record<"conservative" | "moderate" | "optimistic", RetirementScenario>;
   base_case: RetirementScenario;
   spouse_income?: SpouseIncomeSensitivity | null;
+  children_plan?: ChildrenPlan | null;
   five_year_corpus: number;
   ten_year_corpus: number;
   age_guidance: { stage: string; actions: string[] };

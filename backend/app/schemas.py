@@ -268,6 +268,17 @@ class LoanInput(BaseModel):
     collateral: str | None = None
 
 
+class ChildGoalInput(BaseModel):
+    name: str | None = Field(default=None, max_length=100)
+    age: int = Field(default=0, ge=0, le=50)
+    dependent: bool = True
+    education_cost: float = Field(default=0, ge=0)
+    foreign_studies_cost: float = Field(default=0, ge=0)
+    foreign_travel_cost: float = Field(default=0, ge=0)
+    marriage_cost: float = Field(default=0, ge=0)
+    notes: str | None = Field(default=None, max_length=500)
+
+
 class RetirementProfileInput(BaseModel):
     current_age: int = Field(ge=18, le=100)
     retirement_age: int = Field(ge=30, le=90)
@@ -277,11 +288,14 @@ class RetirementProfileInput(BaseModel):
     retirement_monthly_expenses: float | None = Field(default=None, ge=0)
     current_retirement_savings: float = Field(default=0, ge=0)
     monthly_retirement_contribution: float | None = Field(default=None, ge=0)
+    spouse_age: int | None = Field(default=None, ge=18, le=100)
+    spouse_retirement_age: int | None = Field(default=None, ge=30, le=90)
     spouse_monthly_income: float = Field(default=0, ge=0)
     spouse_income_growth_pct: float = Field(default=6, ge=0, le=30)
     spouse_income_in_retirement: bool = False
     spouse_income_inflation_adjusted: bool = True
     spouse_income_duration_years: int | None = Field(default=None, ge=1, le=80)
+    children: list[ChildGoalInput] = Field(default_factory=list, max_length=20)
     life_expectancy: int = Field(default=85, ge=60, le=110)
     dependants: int = Field(default=0, ge=0, le=20)
     desired_lifestyle: str = "Comfortable"
@@ -292,6 +306,7 @@ class RetirementProfileInput(BaseModel):
 
 
 class PensionSchemeInput(BaseModel):
+    owner: Literal["self", "spouse", "child", "family", "other"] = "self"
     scheme_type: Literal["eps", "nps", "government", "employer", "annuity", "apy", "other"]
     name: str = Field(min_length=2, max_length=200)
     provider: str | None = None

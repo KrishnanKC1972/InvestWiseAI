@@ -205,6 +205,19 @@ export default function LongTermPage() {
           can take 1-2 minutes; later loads use the cache.
         </Notice>
       ) : null}
+      {data && !loading && data.universe_size === 0 ? (
+        <Notice tone="warn">
+          <strong>No universe symbols were loaded.</strong>{" "}
+          {data.data_status.note || "Check the long-term universe file and refresh."}
+        </Notice>
+      ) : null}
+      {data && !loading && data.data_status.timed_out ? (
+        <Notice tone="warn">
+          Partial screen returned within the {data.data_status.build_timeout_seconds ?? 60}s time budget
+          ({data.data_status.screened_count ?? data.scored_count} of {data.universe_size} symbols processed).
+          Press Refresh recommendations to continue; cached provider data will make the next pass faster.
+        </Notice>
+      ) : null}
       <ErrorBanner message={error} />
       {loading ? <Loading label="Scoring the fundamental universe…" /> : null}
 

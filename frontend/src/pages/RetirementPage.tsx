@@ -14,6 +14,22 @@ import {
   saveRetirementProfile,
 } from "../api";
 import type { PensionScheme, RetirementPlan, RetirementProfile, RetirementResponse, RetirementScenario } from "../types";
+
+interface ChildForm {
+  name: string;
+  age: string;
+  dependent: boolean;
+  education_cost: string;
+  foreign_studies_cost: string;
+  foreign_travel_cost: string;
+  marriage_cost: string;
+  notes: string;
+}
+
+const EMPTY_CHILD: ChildForm = {
+  name: "", age: "", dependent: true, education_cost: "", foreign_studies_cost: "",
+  foreign_travel_cost: "", marriage_cost: "", notes: "",
+};
 import { EmptyState, ErrorBanner, Loading, Notice, SectionHeader } from "../components/ui";
 import { FormField, FormGrid, MetricGrid, MetricTile } from "../components/forms";
 
@@ -36,11 +52,14 @@ interface RetirementForm {
   retirement_monthly_expenses: string;
   current_retirement_savings: string;
   monthly_retirement_contribution: string;
+  spouse_age: string;
+  spouse_retirement_age: string;
   spouse_monthly_income: string;
   spouse_income_growth_pct: string;
   spouse_income_in_retirement: boolean;
   spouse_income_inflation_adjusted: boolean;
   spouse_income_duration_years: string;
+  children: ChildForm[];
   life_expectancy: string;
   dependants: string;
   desired_lifestyle: string;
@@ -53,14 +72,16 @@ interface RetirementForm {
 const DEFAULT_FORM: RetirementForm = {
   current_age: "35", retirement_age: "60", monthly_income: "100000", income_growth_pct: "6",
   monthly_expenses: "60000", retirement_monthly_expenses: "45000", current_retirement_savings: "0",
-  monthly_retirement_contribution: "0", spouse_monthly_income: "0", spouse_income_growth_pct: "6",
+  monthly_retirement_contribution: "0", spouse_age: "", spouse_retirement_age: "",
+  spouse_monthly_income: "0", spouse_income_growth_pct: "6",
   spouse_income_in_retirement: false, spouse_income_inflation_adjusted: true, spouse_income_duration_years: "",
-  life_expectancy: "85", dependants: "0",
+  children: [], life_expectancy: "85", dependants: "0",
   desired_lifestyle: "Comfortable", inflation_pct: "5", pre_retirement_return_pct: "10",
   post_retirement_return_pct: "7", withdrawal_rate_pct: "4",
 };
 
 interface PensionForm {
+  owner: string;
   scheme_type: string;
   name: string;
   provider: string;
@@ -78,7 +99,7 @@ interface PensionForm {
 }
 
 const EMPTY_PENSION: PensionForm = {
-  scheme_type: "nps", name: "", provider: "", identifier: "", current_balance: "", monthly_contribution: "",
+  owner: "self", scheme_type: "nps", name: "", provider: "", identifier: "", current_balance: "", monthly_contribution: "",
   employer_contribution: "", commencement_date: "", expected_monthly_pension: "", pension_type: "variable",
   inflation_adjusted: false, annuity_options: "", expected_lumpsum: "", notes: "",
 };
@@ -100,12 +121,25 @@ function fromProfile(profile: RetirementProfile): RetirementForm {
     retirement_monthly_expenses: v(profile.retirement_monthly_expenses ?? profile.monthly_expenses),
     current_retirement_savings: v(profile.current_retirement_savings),
     monthly_retirement_contribution: v(profile.monthly_retirement_contribution),
+    spouse_age: profile.spouse_age === null || profile.spouse_age === undefined ? "" : String(profile.spouse_age),
+    spouse_retirement_age: profile.spouse_retirement_age === null || profile.spouse_retirement_age === undefined
+      ? "" : String(profile.spouse_retirement_age),
     spouse_monthly_income: v(profile.spouse_monthly_income),
     spouse_income_growth_pct: v(profile.spouse_income_growth_pct, 6),
     spouse_income_in_retirement: Boolean(profile.spouse_income_in_retirement),
     spouse_income_inflation_adjusted: profile.spouse_income_inflation_adjusted ?? true,
     spouse_income_duration_years: profile.spouse_income_duration_years === null || profile.spouse_income_duration_years === undefined
       ? "" : String(profile.spouse_income_duration_years),
+    children: (profile.children || []).map((child) => ({
+      name: child.name || "",
+      age: String(child.age ?? 0),
+      dependent: child.dependent ?? true,
+      education_cost: child.education_cost ? String(child.education_cost) : "",
+      foreign_studies_cost: child.foreign_studies_cost ? String(child.foreign_studies_cost) : "",
+      foreign_travel_cost: child.foreign_travel_cost ? String(child.foreign_travel_cost) : "",
+      marriage_cost: child.marriage_cost ? String(child.marriage_cost) : "",
+      notes: child.notes || "",
+    })),
     life_expectancy: v(profile.life_expectancy),
     dependants: v(profile.dependants),
     desired_lifestyle: profile.desired_lifestyle || "Comfortable",
@@ -126,12 +160,25 @@ function toPayload(form: RetirementForm): RetirementProfile {
     retirement_monthly_expenses: toNum(form.retirement_monthly_expenses),
     current_retirement_savings: toNum(form.current_retirement_savings) ?? 0,
     monthly_retirement_contribution: toNum(form.monthly_retirement_contribution) ?? 0,
+    spouse_age: toNum(form.spouse_age) === null ? null : Math.round(toNum(form.spouse_age) as number),
+    spouse_retirement_age: toNum(form.spouse_retirement_age) === null
+      ? null : Math.round(toNum(form.spouse_retirement_age) as number),
     spouse_monthly_income: toNum(form.spouse_monthly_income) ?? 0,
     spouse_income_growth_pct: toNum(form.spouse_income_growth_pct) ?? 6,
     spouse_income_in_retirement: form.spouse_income_in_retirement,
     spouse_income_inflation_adjusted: form.spouse_income_inflation_adjusted,
     spouse_income_duration_years: toNum(form.spouse_income_duration_years) === null
       ? null : Math.round(toNum(form.spouse_income_duration_years) as number),
+    children: form.children.map((child, index) => ({
+      name: child.name.trim() || `Child ${index + 1}`,
+      age: Math.max(0, Math.min(50, Math.round(toNum(child.age) ?? 0))),
+      dependent: child.dependent,
+      education_cost: toNum(child.education_cost) ?? 0,
+      foreign_studies_cost: toNum(child.foreign_studies_cost) ?? 0,
+      foreign_travel_cost: toNum(child.foreign_travel_cost) ?? 0,
+      marriage_cost: toNum(child.marriage_cost) ?? 0,
+      notes: child.notes.trim() || null,
+    })),
     life_expectancy: Math.round(toNum(form.life_expectancy) ?? 85),
     dependants: Math.round(toNum(form.dependants) ?? 0),
     desired_lifestyle: form.desired_lifestyle,
@@ -192,6 +239,23 @@ export default function RetirementPage() {
     setForm((current) => ({ ...current, [key]: value }));
   }
 
+  function setChildrenCount(value: string) {
+    const count = Math.max(0, Math.min(20, Math.round(Number(value) || 0)));
+    setForm((current) => {
+      const next = [...current.children];
+      while (next.length < count) next.push({ ...EMPTY_CHILD });
+      if (next.length > count) next.length = count;
+      return { ...current, children: next };
+    });
+  }
+
+  function setChildField(index: number, key: keyof ChildForm, value: string | boolean) {
+    setForm((current) => ({
+      ...current,
+      children: current.children.map((child, idx) => (idx === index ? { ...child, [key]: value } : child)),
+    }));
+  }
+
   async function saveProfile(event?: FormEvent) {
     event?.preventDefault();
     setBusy(true);
@@ -224,6 +288,7 @@ export default function RetirementPage() {
 
   function openPensionEdit(pension: PensionScheme) {
     setPensionForm({
+      owner: pension.owner || "self",
       scheme_type: pension.scheme_type, name: pension.name, provider: pension.provider || "", identifier: "",
       current_balance: pension.current_balance === null ? "" : String(pension.current_balance),
       monthly_contribution: pension.monthly_contribution === null ? "" : String(pension.monthly_contribution),
@@ -248,6 +313,7 @@ export default function RetirementPage() {
     setError(null);
     try {
       const payload = {
+        owner: pensionForm.owner,
         scheme_type: pensionForm.scheme_type,
         name: pensionForm.name.trim(),
         provider: pensionForm.provider || null,
@@ -336,11 +402,10 @@ export default function RetirementPage() {
                 <FormField label="Retirement age *" hint="Set this equal to your current age if you are already retired."><input type="number" value={form.retirement_age} onChange={(e) => setField("retirement_age", e.target.value)} /></FormField>
                 <FormField label="Current monthly income *" hint="Your own income; enter spouse income separately below."><input type="number" value={form.monthly_income} onChange={(e) => setField("monthly_income", e.target.value)} /></FormField>
                 <FormField label="Annual income growth (%)"><input type="number" step="any" value={form.income_growth_pct} onChange={(e) => setField("income_growth_pct", e.target.value)} /></FormField>
+                <FormField label="Spouse / partner age"><input type="number" min="18" max="100" value={form.spouse_age} onChange={(e) => setField("spouse_age", e.target.value)} placeholder="e.g. 34" /></FormField>
+                <FormField label="Spouse retirement age"><input type="number" min="30" max="90" value={form.spouse_retirement_age} onChange={(e) => setField("spouse_retirement_age", e.target.value)} placeholder="e.g. 58" /></FormField>
                 <FormField label="Spouse / partner monthly income" hint="Salary or professional income. Enter the amount actually set aside as additional monthly investment separately."><input type="number" value={form.spouse_monthly_income} onChange={(e) => setField("spouse_monthly_income", e.target.value)} /></FormField>
                 <FormField label="Spouse income growth (%)" hint="Used to project the spouse income to your retirement date."><input type="number" step="any" value={form.spouse_income_growth_pct} onChange={(e) => setField("spouse_income_growth_pct", e.target.value)} /></FormField>
-                <FormField label="Spouse income continues after your retirement?">
-                  <input type="checkbox" checked={form.spouse_income_in_retirement} onChange={(e) => setField("spouse_income_in_retirement", e.target.checked)} />
-                </FormField>
                 <FormField label="Spouse retirement income grows with inflation?">
                   <input type="checkbox" checked={form.spouse_income_inflation_adjusted} onChange={(e) => setField("spouse_income_inflation_adjusted", e.target.checked)} />
                 </FormField>
@@ -352,7 +417,8 @@ export default function RetirementPage() {
                 <FormField label="Additional retirement savings" hint="Excludes EPF/PPF/VPF and pension balances already recorded in the modules."><input type="number" value={form.current_retirement_savings} onChange={(e) => setField("current_retirement_savings", e.target.value)} /></FormField>
                 <FormField label="Additional monthly retirement investment" hint="Excludes PF/pension contributions already recorded."><input type="number" value={form.monthly_retirement_contribution} onChange={(e) => setField("monthly_retirement_contribution", e.target.value)} /></FormField>
                 <FormField label="Life expectancy for planning"><input type="number" value={form.life_expectancy} onChange={(e) => setField("life_expectancy", e.target.value)} /></FormField>
-                <FormField label="Dependants"><input type="number" value={form.dependants} onChange={(e) => setField("dependants", e.target.value)} /></FormField>
+                <FormField label="Number of children" hint="Adds child detail rows below for ages, dependent status and education / travel / marriage goals."><input type="number" min="0" max="20" value={form.children.length} onChange={(e) => setChildrenCount(e.target.value)} /></FormField>
+                <FormField label="Other dependants" hint="Parents or other dependants not listed as children."><input type="number" min="0" max="20" value={form.dependants} onChange={(e) => setField("dependants", e.target.value)} /></FormField>
                 <FormField label="Desired retirement lifestyle"><input value={form.desired_lifestyle} onChange={(e) => setField("desired_lifestyle", e.target.value)} /></FormField>
                 <FormField label="Inflation assumption (%)"><input type="number" step="any" value={form.inflation_pct} onChange={(e) => setField("inflation_pct", e.target.value)} /></FormField>
                 <FormField label="Pre-retirement return (%)"><input type="number" step="any" value={form.pre_retirement_return_pct} onChange={(e) => setField("pre_retirement_return_pct", e.target.value)} /></FormField>
@@ -367,13 +433,47 @@ export default function RetirementPage() {
           </section>
 
           <section className="panel">
-            <SectionHeader title="Pension schemes & expected retirement income" subtitle="EPF pension, NPS, government/employer pension, annuities and APY." action={<button className="button small" onClick={() => { setPensionForm(EMPTY_PENSION); setEditPensionId(null); setShowPensionForm(true); }}><Plus size={15} /> Add pension</button>} />
+            <SectionHeader
+              title="Children, dependent status & future goals"
+              subtitle={`${form.children.length} children · ${form.children.filter((child) => child.dependent).length} currently dependent. Enter amounts in today's INR; the plan estimates future costs with inflation and monthly investments needed by target age (education 18, foreign studies/travel 21, marriage 27).`}
+            />
+            {form.children.length ? (
+              <div className="page-stack">
+                {form.children.map((child, index) => (
+                  <div className="panel" key={index} style={{ padding: 16 }}>
+                    <SectionHeader
+                      title={`Child ${index + 1}${child.name ? ` · ${child.name}` : ""}`}
+                      subtitle="Dependent status and goal amounts in today's rupees. Leave a goal blank or zero if it does not apply."
+                    />
+                    <FormGrid>
+                      <FormField label="Child name / nickname"><input value={child.name} onChange={(e) => setChildField(index, "name", e.target.value)} placeholder="e.g. Aarav" /></FormField>
+                      <FormField label="Current age (years)"><input type="number" min="0" max="50" value={child.age} onChange={(e) => setChildField(index, "age", e.target.value)} /></FormField>
+                      <FormField label="Currently dependent?">
+                        <input type="checkbox" checked={child.dependent} onChange={(e) => setChildField(index, "dependent", e.target.checked)} />
+                      </FormField>
+                      <FormField label="Education goal amount (today's INR)"><input type="number" min="0" value={child.education_cost} onChange={(e) => setChildField(index, "education_cost", e.target.value)} placeholder="e.g. 2500000" /></FormField>
+                      <FormField label="Foreign studies amount (today's INR)"><input type="number" min="0" value={child.foreign_studies_cost} onChange={(e) => setChildField(index, "foreign_studies_cost", e.target.value)} placeholder="e.g. 4000000" /></FormField>
+                      <FormField label="Foreign travel amount (today's INR)"><input type="number" min="0" value={child.foreign_travel_cost} onChange={(e) => setChildField(index, "foreign_travel_cost", e.target.value)} placeholder="e.g. 500000" /></FormField>
+                      <FormField label="Marriage goal amount (today's INR)"><input type="number" min="0" value={child.marriage_cost} onChange={(e) => setChildField(index, "marriage_cost", e.target.value)} placeholder="e.g. 2000000" /></FormField>
+                      <FormField label="Notes"><input value={child.notes} onChange={(e) => setChildField(index, "notes", e.target.value)} placeholder="Optional" /></FormField>
+                    </FormGrid>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <EmptyState title="No children added" detail="Set Number of children above to add child details and dependent goals." />
+            )}
+          </section>
+
+          <section className="panel">
+            <SectionHeader title="Pension schemes & expected retirement income" subtitle="EPF pension, NPS, government/employer pension, annuities and APY — for you or your spouse." action={<button className="button small" onClick={() => { setPensionForm(EMPTY_PENSION); setEditPensionId(null); setShowPensionForm(true); }}><Plus size={15} /> Add pension</button>} />
             <div className="table-wrap">
               <table>
-                <thead><tr><th>Type</th><th>Name / provider</th><th>Identifier</th><th>Balance</th><th>Monthly contribution</th><th>Expected monthly pension</th><th>Basis</th><th></th></tr></thead>
+                <thead><tr><th>Owner</th><th>Type</th><th>Name / provider</th><th>Identifier</th><th>Balance</th><th>Monthly contribution</th><th>Expected monthly pension</th><th>Basis</th><th></th></tr></thead>
                 <tbody>
                   {data.pensions.map((pension) => (
                     <tr key={pension.id}>
+                      <td>{pension.owner_label || pension.owner || "Self"}</td>
                       <td>{pension.scheme_label}</td>
                       <td><strong>{pension.name}</strong><small className="cell-sub">{pension.provider || "—"}</small></td>
                       <td>{pension.identifier_masked || "—"}</td>
@@ -401,6 +501,8 @@ export default function RetirementPage() {
                 <MetricTile label="Pension monthly contribution" value={formatCurrency(Number(data.module_inputs.pension_monthly || 0))} />
                 <MetricTile label="Guaranteed monthly pension" value={formatCurrency(Number(data.module_inputs.pension_income_guaranteed || 0))} tone="green" />
                 <MetricTile label="Variable/estimated monthly pension" value={formatCurrency(Number(data.module_inputs.pension_income_variable || 0))} tone="amber" />
+                <MetricTile label="Spouse pension balance" value={formatCurrency(Number(data.module_inputs.spouse_pension_balance || 0))} hint={`${Number(data.module_inputs.spouse_pension_schemes || 0)} spouse-owned scheme(s)`} />
+                <MetricTile label="Spouse pension income / month" value={formatCurrency(Number(data.module_inputs.spouse_pension_income || 0))} />
               </MetricGrid>
             ) : null}
           </section>
@@ -410,6 +512,7 @@ export default function RetirementPage() {
               <SectionHeader title={editPensionId ? "Edit pension scheme" : "Add pension scheme"} subtitle="Enter the expected pension manually; do not treat variable pension as guaranteed." action={<button className="button ghost small" onClick={() => { setShowPensionForm(false); setEditPensionId(null); }}>Close</button>} />
               <form onSubmit={submitPension}>
                 <FormGrid>
+                  <FormField label="Pension owner *"><select value={pensionForm.owner} onChange={(e) => setPensionForm({ ...pensionForm, owner: e.target.value })}><option value="self">Self</option><option value="spouse">Spouse / partner</option><option value="child">Child</option><option value="family">Family</option><option value="other">Other</option></select></FormField>
                   <FormField label="Scheme type *"><select value={pensionForm.scheme_type} onChange={(e) => setPensionForm({ ...pensionForm, scheme_type: e.target.value })}>{PENSION_TYPES.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></FormField>
                   <FormField label="Name *"><input required value={pensionForm.name} onChange={(e) => setPensionForm({ ...pensionForm, name: e.target.value })} /></FormField>
                   <FormField label="Provider"><input value={pensionForm.provider} onChange={(e) => setPensionForm({ ...pensionForm, provider: e.target.value })} /></FormField>
@@ -444,9 +547,80 @@ export default function RetirementPage() {
                   <MetricTile label="Spouse income at retirement / month" value={formatCurrency(plan.inputs.spouse_income_at_retirement_monthly)} />
                   <MetricTile label="Spouse income duration assumed" value={`${formatNumber(Number(plan.inputs.spouse_income_years_assumed || 0), 1)} years`} hint="After your retirement; blank input uses full plan horizon" />
                   <MetricTile label="Years to retirement" value={formatNumber(plan.inputs.years_to_retirement, 1)} />
+                  <MetricTile
+                    label="Spouse age / retirement age"
+                    value={plan.inputs.spouse_age != null
+                      ? `${plan.inputs.spouse_age} / ${plan.inputs.spouse_retirement_age ?? "—"}`
+                      : "Not set"}
+                    hint={plan.inputs.spouse_years_to_retirement != null
+                      ? `${formatNumber(Number(plan.inputs.spouse_years_to_retirement), 1)} years to spouse retirement`
+                      : "Capture spouse details in the profile above"}
+                  />
+                  <MetricTile
+                    label="Children / dependent"
+                    value={`${plan.inputs.children_count ?? 0} / ${plan.inputs.dependent_children_count ?? 0}`}
+                    hint="Total children / currently dependent"
+                  />
                   <MetricTile label="5-year projected corpus" value={formatCurrency(plan.five_year_corpus)} />
                   <MetricTile label="10-year projected corpus" value={formatCurrency(plan.ten_year_corpus)} />
                 </MetricGrid>
+                {plan.children_plan && plan.children_plan.count > 0 ? (
+                  <div className="panel" style={{ marginTop: 16 }}>
+                    <SectionHeader
+                      title="Children & dependent goal requirements"
+                      subtitle={`Future costs use ${plan.children_plan.assumptions.inflation_pct}% inflation and monthly investments use ${plan.children_plan.assumptions.pre_retirement_return_pct}% pre-retirement return. Goals are shown separately from the retirement corpus.`}
+                    />
+                    <MetricGrid>
+                      <MetricTile label="Children" value={String(plan.children_plan.count)} hint={`${plan.children_plan.dependent_count} dependent · ${plan.children_plan.independent_count} independent`} />
+                      <MetricTile label="Total goal amount today" value={formatCurrency(plan.children_plan.total_goal_amount_today)} />
+                      <MetricTile label="Estimated future cost" value={formatCurrency(plan.children_plan.total_future_cost)} tone="amber" />
+                      <MetricTile label="Monthly investment for goals" value={formatCurrency(plan.children_plan.total_monthly_investment_required)} tone="green" />
+                      <MetricTile label="Due now / past target age" value={formatCurrency(plan.children_plan.immediate_cost_due_now)} tone={plan.children_plan.immediate_cost_due_now > 0 ? "red" : undefined} />
+                    </MetricGrid>
+                    <div className="table-wrap">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Child</th><th>Age</th><th>Dependent</th>
+                            <th className="right">Education</th><th className="right">Foreign studies</th>
+                            <th className="right">Foreign travel</th><th className="right">Marriage</th>
+                            <th className="right">Total future cost</th><th className="right">Monthly investment</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {plan.children_plan.children.map((child) => {
+                            const goalValue = (goalKey: string) => {
+                              const goal = child.goals.find((item) => item.goal === goalKey);
+                              if (!goal || goal.amount_today <= 0) return "—";
+                              return (
+                                <>
+                                  {formatCurrency(goal.amount_today)}
+                                  <small className="cell-sub">
+                                    Future {formatCurrency(goal.future_cost)}
+                                    {goal.years_to_goal <= 0 ? " · due now" : ` · ${goal.years_to_goal}y`}
+                                  </small>
+                                </>
+                              );
+                            };
+                            return (
+                              <tr key={child.index}>
+                                <td><strong>{child.name}</strong>{child.notes ? <small className="cell-sub">{child.notes}</small> : null}</td>
+                                <td>{child.age}</td>
+                                <td>{child.dependent ? "Yes" : "No"}</td>
+                                <td className="right">{goalValue("education")}</td>
+                                <td className="right">{goalValue("foreign_studies")}</td>
+                                <td className="right">{goalValue("foreign_travel")}</td>
+                                <td className="right">{goalValue("marriage")}</td>
+                                <td className="right">{formatCurrency(child.total_future_cost)}</td>
+                                <td className="right">{formatCurrency(child.monthly_investment_required)}</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                ) : null}
                 {plan.spouse_income ? (
                   <Notice tone="warn">
                     <strong>Spouse/partner income sensitivity:</strong> assuming {formatCurrency(plan.spouse_income.monthly_income_at_retirement)} per month at retirement {plan.spouse_income.duration_text || "through the plan horizon"}, the moderate scenario needs {formatCurrency(plan.spouse_income.required_corpus_without_spouse_income)} without that income, with a gap of {formatCurrency(plan.spouse_income.corpus_gap_without_spouse_income)}. Corpus depletion age without spouse income: {plan.spouse_income.depletion_age_without_spouse_income ?? "not within the plan horizon"}. {plan.spouse_income.note}

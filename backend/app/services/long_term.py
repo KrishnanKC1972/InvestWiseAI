@@ -18,11 +18,11 @@ from __future__ import annotations
 import json
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
 
-from ..config import settings
+from ..config import BACKEND_DIR, settings
 from .analysis import analyse_stock_risk
 from .fundamentals import get_fundamentals
 from .market_data import get_quote, iso
@@ -51,8 +51,14 @@ def _now() -> str:
 
 
 def load_universe(path: Path | None = None) -> list[dict]:
-    path = path or settings.long_term_universe_path
-    if not path.exists():
+    raw_path = path or settings.long_term_universe_path
+    candidates = [
+        Path(raw_path),
+        BACKEND_DIR / "app" / "defaults" / "long_term_universe.json",
+        BACKEND_DIR / "data" / "long_term_universe.json",
+    ]
+    path = next((candidate for candidate in candidates if candidate.exists()), None)
+    if path is None:
         return []
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
@@ -497,15 +503,38 @@ def build_screen(force: bool = False, universe: list[dict] | None = None) -> dic
         }
 
     candidates: list[dict] = []
+    timed_out = False
+    timeout_seconds = max(5, int(settings.long_term_build_timeout_seconds))
     with _BUILD_LOCK:
         cached = _load_cache(force=False) if cache_allowed and not force else None
         if cached is not None:
             return cached
         workers = max(1, min(settings.long_term_max_workers, len(entries)))
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            futures = [pool.submit(_fetch_candidate, entry) for entry in entries]
-            for future in as_completed(futures):
-                candidates.append(future.result())
+        pool = ThreadPoolExecutor(max_workers=workers)
+        futures = [pool.submit(_fetch_candidate, entry) for entry in entries]
+        try:
+            for future in as_completed(futures, timeout=timeout_seconds):
+                try:
+                    candidates.append(future.result())
+                except Exception as exc:
+                    candidates.append({
+                        "symbol": "?",
+                        "company_name": "?",
+                        "exchange": "NSE",
+                        "eligible": False,
+                        "issues": [f"Could not score: {str(exc)[:160]}"],
+                        "score": None,
+                        "data_coverage_pct": 0,
+                        "category": None,
+                    })
+        except FuturesTimeoutError:
+            timed_out = True
+        finally:
+            for future in futures:
+                if not future.done():
+                    future.cancel()
+            # Never block the HTTP request on slow provider calls that already timed out.
+            pool.shutdown(wait=False, cancel_futures=True)
 
     buckets: dict[str, list[dict]] = {"large": [], "mid": [], "small": []}
     for candidate in candidates:
@@ -558,6 +587,9 @@ def build_screen(force: bool = False, universe: list[dict] | None = None) -> dic
         "data_status": {
             "verified_candidates": verified,
             "insufficient_or_excluded": insufficient,
+            "screened_count": len(candidates),
+            "timed_out": timed_out,
+            "build_timeout_seconds": timeout_seconds,
             "market_provider": settings.market_provider,
             "fundamentals_provider": settings.fundamentals_provider,
             "large_cap_threshold_crore": settings.long_term_large_cap_crore,
@@ -568,11 +600,20 @@ def build_screen(force: bool = False, universe: list[dict] | None = None) -> dic
                 "Governance is flagged but not scored; review the annual report and auditor observations.",
                 "Fair value is a transparent model (EPS x quality/growth-adjusted P/E), not a price target.",
                 "FII/DII split and industry P/E require additional licensed datasets and are left unavailable.",
+                *(
+                    [f"Screening hit the {timeout_seconds}s time budget after {len(candidates)} of {len(entries)} symbols; refresh again to complete the universe."]
+                    if timed_out else []
+                ),
+                *(
+                    [f"Processed {len(candidates)} of {len(entries)} symbols in the build; cached provider data makes the next refresh faster."]
+                    if len(candidates) < len(entries) and not timed_out else []
+                ),
             ],
         },
         "methodology": METHODOLOGY,
         "disclaimer": DISCLAIMER,
     }
-    if cache_allowed:
+    # Do not cache an incomplete/time-limited screen for the full 6-hour TTL.
+    if cache_allowed and not timed_out:
         _save_cache(result)
     return result

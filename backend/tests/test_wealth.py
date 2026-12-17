@@ -833,3 +833,68 @@ def test_allocation_bullets_highlight_proportions_and_llm_path(client, monkeypat
     assert llm_brief["allocation_provider"] == "test-agentic-provider:test-agentic-model"
     assert llm_brief["allocation_opinion"] == "LLM common opinion on allocation proportions."
     assert llm_brief["allocation_bullets"][0]["commentary"] == "LLM commentary 0"
+
+def test_retirement_spouse_children_and_spouse_pension(client):
+    headers, _ = _user_with_profile(client, "Family Planner")
+    payload = {
+        "current_age": 40, "retirement_age": 60, "monthly_income": 250000,
+        "monthly_expenses": 120000, "retirement_monthly_expenses": 90000,
+        "life_expectancy": 85, "dependants": 0,
+        "spouse_age": 36, "spouse_retirement_age": 58,
+        "spouse_monthly_income": 120000, "spouse_income_growth_pct": 6,
+        "spouse_income_in_retirement": True, "spouse_income_inflation_adjusted": True,
+        "spouse_income_duration_years": 20,
+        "children": [
+            {"name": "Aarav", "age": 10, "dependent": True,
+             "education_cost": 2500000, "foreign_studies_cost": 4000000,
+             "foreign_travel_cost": 500000, "marriage_cost": 2000000},
+            {"name": "Diya", "age": 22, "dependent": False,
+             "education_cost": 0, "foreign_studies_cost": 0,
+             "foreign_travel_cost": 300000, "marriage_cost": 1500000},
+        ],
+        "inflation_pct": 5, "pre_retirement_return_pct": 10, "post_retirement_return_pct": 7,
+    }
+    saved = client.put("/api/retirement/profile", headers=headers, json=payload)
+    assert saved.status_code == 200, saved.text
+    body = saved.json()
+    assert body["profile"]["spouse_age"] == 36
+    assert body["profile"]["spouse_retirement_age"] == 58
+    assert body["profile"]["number_of_children"] == 2
+    assert body["profile"]["dependent_children"] == 1
+    assert len(body["profile"]["children"]) == 2
+
+    pension = client.post(
+        "/api/retirement/pensions", headers=headers,
+        json={
+            "owner": "spouse", "scheme_type": "nps", "name": "Spouse NPS",
+            "current_balance": 500000, "monthly_contribution": 4000,
+            "expected_monthly_pension": 15000, "pension_type": "variable",
+        },
+    )
+    assert pension.status_code == 201, pension.text
+    assert pension.json()["pension"]["owner"] == "spouse"
+
+    plan_response = client.get("/api/retirement", headers=headers)
+    assert plan_response.status_code == 200, plan_response.text
+    plan = plan_response.json()
+    assert plan["plan"]["inputs"]["spouse_age"] == 36
+    assert plan["plan"]["inputs"]["spouse_years_to_retirement"] == 22
+    assert plan["plan"]["inputs"]["children_count"] == 2
+    assert plan["plan"]["inputs"]["dependent_children_count"] == 1
+    assert plan["module_inputs"]["spouse_pension_schemes"] == 1
+    assert plan["module_inputs"]["spouse_pension_balance"] == 500000
+    assert plan["module_inputs"]["spouse_pension_income"] == 15000
+    children_plan = plan["plan"]["children_plan"]
+    assert children_plan["count"] == 2
+    assert children_plan["dependent_count"] == 1
+    assert children_plan["total_goal_amount_today"] == 10800000
+    assert children_plan["total_future_cost"] > children_plan["total_goal_amount_today"]
+    assert children_plan["total_monthly_investment_required"] > 0
+    assert children_plan["immediate_cost_due_now"] > 0
+    assert len(children_plan["children"]) == 2
+
+    invalid = client.put(
+        "/api/retirement/profile", headers=headers,
+        json={**payload, "spouse_age": 60, "spouse_retirement_age": 58},
+    )
+    assert invalid.status_code == 400

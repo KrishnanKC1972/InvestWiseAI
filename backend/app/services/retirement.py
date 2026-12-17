@@ -7,6 +7,7 @@ assumptions. The module does not promise returns or a guaranteed corpus.
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import datetime, timezone
 
@@ -19,6 +20,20 @@ from .finance_math import (
 )
 
 PENSION_TYPES = ("eps", "nps", "government", "employer", "annuity", "apy", "other")
+PENSION_OWNERS = ("self", "spouse", "child", "family", "other")
+PENSION_OWNER_LABELS = {
+    "self": "Self",
+    "spouse": "Spouse / partner",
+    "child": "Child",
+    "family": "Family",
+    "other": "Other",
+}
+CHILD_GOALS = (
+    ("education", "Education", 18, "education_cost"),
+    ("foreign_studies", "Foreign studies", 21, "foreign_studies_cost"),
+    ("foreign_travel", "Foreign travel", 21, "foreign_travel_cost"),
+    ("marriage", "Marriage", 27, "marriage_cost"),
+)
 PENSION_LABELS = {
     "eps": "EPF pension (EPS)",
     "nps": "National Pension System (NPS)",
@@ -48,25 +63,67 @@ def _f(value) -> float | None:
 PROFILE_FIELDS = [
     "current_age", "retirement_age", "monthly_income", "income_growth_pct",
     "monthly_expenses", "retirement_monthly_expenses", "current_retirement_savings",
-    "monthly_retirement_contribution", "spouse_monthly_income",
-    "spouse_income_growth_pct", "spouse_income_in_retirement",
+    "monthly_retirement_contribution", "spouse_age", "spouse_retirement_age",
+    "spouse_monthly_income", "spouse_income_growth_pct", "spouse_income_in_retirement",
     "spouse_income_inflation_adjusted", "spouse_income_duration_years",
-    "life_expectancy", "dependants", "desired_lifestyle", "inflation_pct",
-    "pre_retirement_return_pct", "post_retirement_return_pct", "withdrawal_rate_pct",
+    "children_json", "life_expectancy", "dependants", "desired_lifestyle",
+    "inflation_pct", "pre_retirement_return_pct", "post_retirement_return_pct",
+    "withdrawal_rate_pct",
 ]
+
+
+def normalise_children(raw) -> list[dict]:
+    children: list[dict] = []
+    if not isinstance(raw, list):
+        return children
+    for index, item in enumerate(raw[:20]):
+        if not isinstance(item, dict):
+            continue
+        age_raw = item.get("age")
+        try:
+            age = max(0, min(50, int(float(age_raw if age_raw not in (None, "") else 0))))
+        except (TypeError, ValueError):
+            age = 0
+        children.append({
+            "name": (str(item.get("name")).strip()[:100] if item.get("name") else f"Child {index + 1}"),
+            "age": age,
+            "dependent": bool(item.get("dependent", True)),
+            "education_cost": round(_f(item.get("education_cost")) or 0.0, 2),
+            "foreign_studies_cost": round(_f(item.get("foreign_studies_cost")) or 0.0, 2),
+            "foreign_travel_cost": round(_f(item.get("foreign_travel_cost")) or 0.0, 2),
+            "marriage_cost": round(_f(item.get("marriage_cost")) or 0.0, 2),
+            "notes": (str(item.get("notes")).strip()[:500] if item.get("notes") else None),
+        })
+    return children
 
 
 def get_retirement_profile(conn, user_id: str) -> dict | None:
     row = conn.execute(
         "SELECT * FROM retirement_profile WHERE user_id=?", (user_id,)
     ).fetchone()
-    return dict(row) if row else None
+    if not row:
+        return None
+    item = dict(row)
+    try:
+        children = json.loads(item.pop("children_json", None) or "[]")
+    except (TypeError, ValueError):
+        children = []
+    item["children"] = normalise_children(children)
+    item["number_of_children"] = len(item["children"])
+    item["dependent_children"] = sum(1 for child in item["children"] if child.get("dependent"))
+    return item
 
 
 def save_retirement_profile(conn, user_id: str, data: dict) -> dict:
     now = _now()
     current = get_retirement_profile(conn, user_id) or {}
-    merged = {**current, **{key: data.get(key) for key in PROFILE_FIELDS if key in data}}
+    input_fields = [field for field in PROFILE_FIELDS if field != "children_json"]
+    merged = {**current, **{key: data.get(key) for key in input_fields if key in data}}
+    if "children" in data:
+        children = normalise_children(data.get("children"))
+    else:
+        children = normalise_children(current.get("children") or [])
+    merged["children_json"] = json.dumps(children, ensure_ascii=False)
     required = ["current_age", "retirement_age", "monthly_income", "monthly_expenses"]
     for field in required:
         if merged.get(field) is None:
@@ -81,6 +138,8 @@ def save_retirement_profile(conn, user_id: str, data: dict) -> dict:
     merged.setdefault("withdrawal_rate_pct", 4.0)
     merged.setdefault("current_retirement_savings", 0.0)
     merged.setdefault("monthly_retirement_contribution", 0.0)
+    merged.setdefault("spouse_age", None)
+    merged.setdefault("spouse_retirement_age", None)
     merged.setdefault("spouse_monthly_income", 0.0)
     merged.setdefault("spouse_income_growth_pct", merged.get("income_growth_pct") or 6)
     merged.setdefault("spouse_income_in_retirement", 0)
@@ -90,6 +149,12 @@ def save_retirement_profile(conn, user_id: str, data: dict) -> dict:
     # their current age; the projection then runs with zero accumulation years.
     if merged["life_expectancy"] <= merged["retirement_age"]:
         raise ValueError("Life expectancy must be greater than retirement age")
+    if (
+        merged.get("spouse_age") is not None
+        and merged.get("spouse_retirement_age") is not None
+        and int(merged["spouse_retirement_age"]) <= int(merged["spouse_age"])
+    ):
+        raise ValueError("Spouse retirement age must be greater than spouse age")
     values = [merged.get(field) for field in PROFILE_FIELDS]
     conn.execute(
         f"""INSERT INTO retirement_profile (user_id,{','.join(PROFILE_FIELDS)},
@@ -106,7 +171,7 @@ def save_retirement_profile(conn, user_id: str, data: dict) -> dict:
 # --- Pension schemes --------------------------------------------------------
 
 PENSION_FIELDS = [
-    "scheme_type", "name", "provider", "identifier_masked", "identifier_hash",
+    "owner", "scheme_type", "name", "provider", "identifier_masked", "identifier_hash",
     "current_balance", "monthly_contribution", "employer_contribution",
     "commencement_date", "expected_monthly_pension", "pension_type",
     "inflation_adjusted", "annuity_options", "expected_lumpsum", "notes",
@@ -117,6 +182,8 @@ def serialize_pension(row) -> dict:
     item = dict(row)
     item.pop("identifier_hash", None)
     item["inflation_adjusted"] = bool(item.get("inflation_adjusted"))
+    item["owner"] = item.get("owner") or "self"
+    item["owner_label"] = PENSION_OWNER_LABELS.get(item["owner"], item["owner"])
     item["scheme_label"] = PENSION_LABELS.get(item.get("scheme_type"), item.get("scheme_type"))
     return item
 
@@ -135,11 +202,15 @@ def save_pension(conn, user_id: str, data: dict, pension_id: str | None = None) 
     scheme_type = str(data.get("scheme_type") or "").strip().lower()
     if scheme_type not in PENSION_TYPES:
         raise ValueError("Unsupported pension scheme type")
+    owner = str(data.get("owner") or "self").strip().lower()
+    if owner not in PENSION_OWNERS:
+        raise ValueError("Unsupported pension scheme owner")
     name = str(data.get("name") or "").strip()
     if not name:
         raise ValueError("Pension scheme name is required")
     identifier = data.get("identifier")
     normalised = {
+        "owner": owner,
         "scheme_type": scheme_type,
         "name": name,
         "provider": (data.get("provider") or "").strip() or None,
@@ -216,12 +287,20 @@ def _module_retirement_inputs(conn, user_id: str) -> dict:
     pension_monthly = 0.0
     pension_income_guaranteed = 0.0
     pension_income_variable = 0.0
+    spouse_pension_balance = 0.0
+    spouse_pension_monthly = 0.0
+    spouse_pension_income = 0.0
+    spouse_schemes = 0
     income_schemes = 0
     adjusted_income_schemes = 0
     for row in conn.execute("SELECT * FROM pension_schemes WHERE user_id=?", (user_id,)).fetchall():
-        pension_balance += row["current_balance"] or 0
-        pension_monthly += (row["monthly_contribution"] or 0) + (row["employer_contribution"] or 0)
+        row_keys = row.keys() if hasattr(row, "keys") else []
+        owner = row["owner"] if "owner" in row_keys and row["owner"] else "self"
+        balance = row["current_balance"] or 0
+        monthly = (row["monthly_contribution"] or 0) + (row["employer_contribution"] or 0)
         income = row["expected_monthly_pension"] or 0
+        pension_balance += balance
+        pension_monthly += monthly
         if income > 0:
             income_schemes += 1
             if row["inflation_adjusted"]:
@@ -230,6 +309,11 @@ def _module_retirement_inputs(conn, user_id: str) -> dict:
             pension_income_guaranteed += income
         else:
             pension_income_variable += income
+        if owner == "spouse":
+            spouse_schemes += 1
+            spouse_pension_balance += balance
+            spouse_pension_monthly += monthly
+            spouse_pension_income += income
     real_estate_equity = 0.0
     try:
         from .properties import property_summary
@@ -248,6 +332,10 @@ def _module_retirement_inputs(conn, user_id: str) -> dict:
         "pension_income_guaranteed": round(pension_income_guaranteed, 2),
         "pension_income_variable": round(pension_income_variable, 2),
         "pension_inflation_adjusted": bool(income_schemes and adjusted_income_schemes == income_schemes),
+        "spouse_pension_schemes": spouse_schemes,
+        "spouse_pension_balance": round(spouse_pension_balance, 2),
+        "spouse_pension_monthly": round(spouse_pension_monthly, 2),
+        "spouse_pension_income": round(spouse_pension_income, 2),
         "real_estate_equity": real_estate_equity,
     }
 
@@ -372,6 +460,73 @@ def _depletion_age(
     return None
 
 
+def calculate_children_plan(
+    children: list[dict],
+    inflation_pct: float,
+    pre_retirement_return_pct: float,
+) -> dict:
+    details: list[dict] = []
+    total_today = 0.0
+    total_future = 0.0
+    total_monthly = 0.0
+    due_now = 0.0
+    for index, child in enumerate(normalise_children(children)):
+        age = int(child.get("age") or 0)
+        goals = []
+        child_today = 0.0
+        child_future = 0.0
+        child_monthly = 0.0
+        for goal_key, label, target_age, field in CHILD_GOALS:
+            amount = float(child.get(field) or 0.0)
+            years = max(0, target_age - age)
+            future_cost = round(amount * ((1 + inflation_pct / 100) ** years), 2)
+            monthly = required_monthly_sip(future_cost, years, pre_retirement_return_pct) if years > 0 else None
+            if years <= 0 and future_cost > 0:
+                due_now += future_cost
+            if monthly:
+                child_monthly += monthly
+            child_today += amount
+            child_future += future_cost
+            goals.append({
+                "goal": goal_key,
+                "label": label,
+                "target_age": target_age,
+                "years_to_goal": years,
+                "amount_today": round(amount, 2),
+                "future_cost": future_cost,
+                "monthly_investment_required": monthly,
+            })
+        total_today += child_today
+        total_future += child_future
+        total_monthly += child_monthly
+        details.append({
+            "index": index + 1,
+            "name": child.get("name") or f"Child {index + 1}",
+            "age": age,
+            "dependent": bool(child.get("dependent")),
+            "goals": goals,
+            "total_amount_today": round(child_today, 2),
+            "total_future_cost": round(child_future, 2),
+            "monthly_investment_required": round(child_monthly, 2),
+            "notes": child.get("notes"),
+        })
+    return {
+        "count": len(details),
+        "dependent_count": sum(1 for child in details if child["dependent"]),
+        "independent_count": sum(1 for child in details if not child["dependent"]),
+        "total_goal_amount_today": round(total_today, 2),
+        "total_future_cost": round(total_future, 2),
+        "total_monthly_investment_required": round(total_monthly, 2),
+        "immediate_cost_due_now": round(due_now, 2),
+        "assumptions": {
+            "inflation_pct": inflation_pct,
+            "pre_retirement_return_pct": pre_retirement_return_pct,
+            "goal_target_ages": {key: target_age for key, _, target_age, _ in CHILD_GOALS},
+        },
+        "children": details,
+    }
+
+
 def calculate_plan(profile: dict, module_inputs: dict, overrides: dict | None = None) -> dict:
     overrides = overrides or {}
     current_age = int(overrides.get("current_age", profile.get("current_age") or 30))
@@ -423,6 +578,21 @@ def calculate_plan(profile: dict, module_inputs: dict, overrides: dict | None = 
                 spouse_duration_years = parsed_duration
         except (TypeError, ValueError):
             spouse_duration_years = None
+
+    spouse_age_raw = overrides.get("spouse_age", profile.get("spouse_age"))
+    spouse_retirement_age_raw = overrides.get("spouse_retirement_age", profile.get("spouse_retirement_age"))
+    spouse_age = int(spouse_age_raw) if spouse_age_raw not in (None, "") else None
+    spouse_retirement_age = int(spouse_retirement_age_raw) if spouse_retirement_age_raw not in (None, "") else None
+    spouse_years_to_retirement = (
+        max(0, spouse_retirement_age - spouse_age)
+        if spouse_age is not None and spouse_retirement_age is not None
+        else None
+    )
+    raw_children = overrides.get("children") if overrides.get("children") else profile.get("children")
+    children = normalise_children(raw_children or [])
+    children_plan = calculate_children_plan(children, base_inflation, base_pre)
+    children_count = len(children)
+    dependent_children = sum(1 for child in children if child.get("dependent"))
 
     additional_savings = float(profile.get("current_retirement_savings") or 0)
     additional_monthly = float(profile.get("monthly_retirement_contribution") or 0)
@@ -601,6 +771,9 @@ def calculate_plan(profile: dict, module_inputs: dict, overrides: dict | None = 
             "current_retirement_savings": current_savings,
             "monthly_retirement_contribution": monthly_contribution,
             "monthly_pension_income": monthly_pension,
+            "spouse_age": spouse_age,
+            "spouse_retirement_age": spouse_retirement_age,
+            "spouse_years_to_retirement": spouse_years_to_retirement,
             "spouse_monthly_income": spouse_monthly_income,
             "spouse_income_growth_pct": spouse_income_growth,
             "spouse_income_in_retirement": spouse_income_continues,
@@ -609,6 +782,8 @@ def calculate_plan(profile: dict, module_inputs: dict, overrides: dict | None = 
             "spouse_income_years_assumed": spouse_income_years_assumed,
             "spouse_income_at_retirement_monthly": spouse_monthly_at_retirement,
             "monthly_retirement_income": retirement_income_monthly,
+            "children_count": children_count,
+            "dependent_children_count": dependent_children,
             "years_to_retirement": round(years_to_retirement, 2),
             "retirement_years": retirement_years,
         },
@@ -626,8 +801,16 @@ def calculate_plan(profile: dict, module_inputs: dict, overrides: dict | None = 
             "spouse_income_annual": spouse_annual_income,
             "spouse_income_duration_years": spouse_duration_years,
             "spouse_income_years_assumed": spouse_income_years_assumed,
+            "spouse_pension_schemes": module_inputs.get("spouse_pension_schemes", 0),
+            "spouse_pension_balance": module_inputs.get("spouse_pension_balance", 0.0),
+            "spouse_pension_monthly": module_inputs.get("spouse_pension_monthly", 0.0),
+            "spouse_pension_income": module_inputs.get("spouse_pension_income", 0.0),
+            "children_total_goal_today": children_plan["total_goal_amount_today"],
+            "children_total_future_cost": children_plan["total_future_cost"],
+            "children_total_monthly_investment": children_plan["total_monthly_investment_required"],
         },
         "spouse_income": spouse_sensitivity,
+        "children_plan": children_plan,
         "scenarios": scenarios,
         "base_case": moderate,
         "five_year_corpus": markers["5y"],
@@ -642,6 +825,9 @@ def calculate_plan(profile: dict, module_inputs: dict, overrides: dict | None = 
             "Real estate is illiquid and its value is an estimate; linked property loans are counted once through the Loans module in net worth.",
             "Spouse/partner income is included only if 'continues in retirement' is selected. Its duration after retirement is user-supplied (or the full plan horizon when left blank), treated as non-guaranteed, and shown with a no-spouse-income sensitivity.",
             "Spouse income does not automatically add to savings; record the amount actually set aside as an additional monthly retirement investment.",
+            "Pension schemes marked as owned by the spouse are included in household pension income and balances; the spouse income sensitivity still tests the plan without the working spouse's income.",
+            "Children's education, foreign studies, foreign travel and marriage goals are shown separately from the retirement corpus so they can be funded with separate goal-based investments; future costs use inflation and monthly investment amounts use the pre-retirement return assumption.",
+            "Review the spouse age, spouse retirement age, dependent children count and child goal amounts whenever family details change.",
             "Reference assumptions must be reviewed against current inflation, tax and rate conditions.",
         ],
         "disclaimer": (

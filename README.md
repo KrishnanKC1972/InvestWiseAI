@@ -30,7 +30,7 @@ A full-stack, research-first portfolio intelligence system for Indian equities (
 | Properties | Multiple editable residential/commercial/agricultural properties (homes, flats, paddy fields, plantations, plots), ownership share, linked property loans, purchase/current valuation history with previous/new values, rent/yield, land area/unit/classification/irrigation, filters, per-property details and net-worth attribution |
 | Other assets | FDs, bank savings, EPF/PPF/VPF, ULIPs and other financial assets; maturity/return/coverage analytics; masked identifiers and hashes only (real estate is managed in Properties) |
 | Loans | Home/personal/vehicle/education/business/other loans; EMI, amortisation schedule, weighted rate, total interest, debt/EMI ratios and prepayment/refinance priorities |
-| Retirement | EPF pension, NPS, government/employer pension, annuity and APY; conservative/moderate/optimistic projections, corpus gap, monthly investment required, depletion age and age-based guidance |
+| Retirement Planning | Spouse details (age, retirement age, income), children details (count, ages, dependent status, education/foreign studies/foreign travel/marriage goals with future-cost and monthly-investment estimates), pension schemes for self/spouse with owner labels (EPF/NPS/government/employer/annuity/APY), conservative/moderate/optimistic projections, corpus gap, depletion age and age-based guidance |
 | Financial health | Consolidated net worth (including attributable property value), asset allocation vs target, 10 financial-health ratios with assessments, priority action plan, snapshots, AI commentary (optional LLM) and PDF/Excel reports |
 | Architecture page | `/architecture` technical reference with full component inventory, data model, LangGraph diagram, request flows, security, operations and roadmap |
 | Quality | Pytest suite, deterministic golden dataset and evaluation runner |
@@ -254,7 +254,8 @@ Copy `backend/.env.example` to `backend/.env`.
 | `ALPHA_VANTAGE_EXCHANGE_SUFFIX` | `BSE` | Alpha Vantage suffix (BSE for India) |
 | `ALPHA_VANTAGE_DAILY_LIMIT` / `ALPHA_VANTAGE_MIN_INTERVAL_SECONDS` | `25` / `12` | Free-tier quota guard and call throttling |
 | `ALPHA_VANTAGE_FETCH_STATEMENTS` | `false` | Reserved for statement-level ingestion (higher quota cost) |
-| `LONG_TERM_UNIVERSE_PATH` | `backend/data/long_term_universe.json` | Editable NSE starter universe for the Top 30 screen |
+| `LONG_TERM_UNIVERSE_PATH` | `backend/app/defaults/long_term_universe.json` | Editable NSE starter universe for the Top 30 screen (tracked in repo; legacy `backend/data/` path is also read as fallback) |
+| `LONG_TERM_BUILD_TIMEOUT_SECONDS` | `60` | Time budget for the long-term screen build; returns partial results instead of hanging |
 | `LONG_TERM_LARGE_CAP_CRORE` / `MID` / `SMALL` | `80000` / `20000` / `2000` | Provider market-cap buckets; validate against AMFI |
 | `LONG_TERM_PER_CATEGORY` | `10` | Names per bucket |
 | `LONG_TERM_CACHE_SECONDS` | `21600` | Screen cache TTL |
