@@ -42,6 +42,7 @@ CATEGORY_RISK = {
     "Gilt": "Low to Moderate",
     "Hybrid": "Moderate",
     "Large Cap": "Moderate",
+    "Large & Mid Cap": "Moderate to High",
     "Index": "Moderate",
     "Flexi Cap": "Moderate to High",
     "Multi Cap": "High",

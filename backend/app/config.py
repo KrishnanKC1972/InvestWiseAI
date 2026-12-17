@@ -178,6 +178,12 @@ class Settings:
     )
     long_term_cache_seconds: int = _int("LONG_TERM_CACHE_SECONDS", 21600)
     long_term_build_timeout_seconds: int = _int("LONG_TERM_BUILD_TIMEOUT_SECONDS", 60)
+    long_term_mutual_funds_path: Path = _path(
+        "LONG_TERM_MUTUAL_FUNDS_PATH", BACKEND_DIR / "app" / "defaults" / "long_term_mutual_funds.json"
+    )
+    long_term_mf_cache_seconds: int = _int("LONG_TERM_MF_CACHE_SECONDS", 21600)
+    long_term_mf_count: int = _int("LONG_TERM_MF_COUNT", 10)
+    long_term_mf_max_workers: int = _int("LONG_TERM_MF_MAX_WORKERS", 4)
     long_term_large_cap_crore: float = _float("LONG_TERM_LARGE_CAP_CRORE", 80000)
     long_term_mid_cap_crore: float = _float("LONG_TERM_MID_CAP_CRORE", 20000)
     long_term_small_cap_crore: float = _float("LONG_TERM_SMALL_CAP_CRORE", 2000)

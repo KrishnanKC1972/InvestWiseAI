@@ -1,0 +1,18 @@
+{
+  "as_of": "2026-12-17",
+  "note": "Starter universe of direct-plan growth mutual funds across categories. NAV history and metrics are fetched live from MFAPI (AMFI NAV data); no performance is hardcoded here. Expense ratio, exit load and fund-manager history must be verified from the scheme information document.",
+  "funds": [
+    {"scheme_code": "122639", "scheme_name": "Parag Parikh Flexi Cap Fund - Direct Plan - Growth", "category": "Flexi Cap"},
+    {"scheme_code": "118955", "scheme_name": "HDFC Flexi Cap Fund - Direct Plan - Growth", "category": "Flexi Cap"},
+    {"scheme_code": "118825", "scheme_name": "Mirae Asset Large Cap Fund - Direct Plan - Growth", "category": "Large Cap"},
+    {"scheme_code": "120586", "scheme_name": "ICICI Prudential Large Cap Fund - Direct Plan - Growth", "category": "Large Cap"},
+    {"scheme_code": "119063", "scheme_name": "HDFC Nifty 50 Index Fund - Direct Plan - Growth", "category": "Index"},
+    {"scheme_code": "118778", "scheme_name": "Nippon India Small Cap Fund - Direct Plan - Growth", "category": "Small Cap"},
+    {"scheme_code": "120828", "scheme_name": "Quant Small Cap Fund - Direct Plan - Growth", "category": "Small Cap"},
+    {"scheme_code": "135781", "scheme_name": "Mirae Asset ELSS Tax Saver Fund - Direct Plan - Growth", "category": "ELSS"},
+    {"scheme_code": "120377", "scheme_name": "ICICI Prudential Balanced Advantage Fund - Direct Plan - Growth", "category": "Hybrid"},
+    {"scheme_code": "120505", "scheme_name": "Axis Midcap Fund - Direct Plan - Growth", "category": "Mid Cap"},
+    {"scheme_code": "147622", "scheme_name": "Motilal Oswal Nifty Midcap 150 Index Fund - Direct Plan - Growth", "category": "Index"},
+    {"scheme_code": "147704", "scheme_name": "Motilal Oswal Large and Midcap Fund - Direct Plan - Growth", "category": "Large & Mid Cap"}
+  ]
+}

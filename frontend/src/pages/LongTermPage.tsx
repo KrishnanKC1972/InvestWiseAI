@@ -12,10 +12,13 @@ import {
   ApiError,
   formatCurrency,
   formatDateTime,
+  formatNumber,
+  getLongTermMutualFunds,
   getLongTermScreen,
+  refreshLongTermMutualFunds,
   refreshLongTermScreen,
 } from "../api";
-import type { LongTermCategory, LongTermScreen, LongTermStock } from "../types";
+import type { LongTermCategory, LongTermMutualFundScreen, LongTermScreen, LongTermStock } from "../types";
 import {
   EmptyState,
   ErrorBanner,
@@ -85,6 +88,10 @@ export default function LongTermPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [mfData, setMfData] = useState<LongTermMutualFundScreen | null>(null);
+  const [mfLoading, setMfLoading] = useState(true);
+  const [mfRefreshing, setMfRefreshing] = useState(false);
+  const [mfError, setMfError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<LongTermCategory>("large");
   const [sortKey, setSortKey] = useState<SortKey>("score");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
@@ -112,8 +119,24 @@ export default function LongTermPage() {
     }
   }
 
+  async function loadMutualFunds(force = false) {
+    if (force) setMfRefreshing(true);
+    else setMfLoading(true);
+    setMfError(null);
+    try {
+      const result = force ? await refreshLongTermMutualFunds() : await getLongTermMutualFunds();
+      setMfData(result);
+    } catch (err) {
+      setMfError(err instanceof ApiError ? err.message : "Could not load the mutual-fund screen.");
+    } finally {
+      setMfLoading(false);
+      setMfRefreshing(false);
+    }
+  }
+
   useEffect(() => {
-    load();
+    void load();
+    void loadMutualFunds();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -186,9 +209,13 @@ export default function LongTermPage() {
             <span className="badge tone-amber">Research, not advice</span>
           </div>
         </div>
-        <button className="button secondary" onClick={() => load(true)} disabled={refreshing || loading}>
-          <RefreshCw size={16} className={refreshing ? "spin" : ""} />
-          {refreshing ? "Refreshing…" : "Refresh recommendations"}
+        <button
+          className="button secondary"
+          onClick={() => { void load(true); void loadMutualFunds(true); }}
+          disabled={refreshing || loading || mfRefreshing || mfLoading}
+        >
+          <RefreshCw size={16} className={(refreshing || mfRefreshing) ? "spin" : ""} />
+          {(refreshing || mfRefreshing) ? "Refreshing…" : "Refresh recommendations"}
         </button>
       </section>
 
@@ -400,6 +427,96 @@ export default function LongTermPage() {
                 />
               ) : null}
             </div>
+          </section>
+
+          <section className="panel">
+            <SectionHeader
+              title="Best 10 Mutual Funds"
+              subtitle="Direct-plan growth schemes ranked by risk-adjusted long-term NAV performance from MFAPI / AMFI data."
+              action={
+                <span className="badge tone-blue">
+                  {mfData?.selected_total ?? 10} of {mfData?.universe_size ?? "—"} funds
+                </span>
+              }
+            />
+            {mfLoading ? <Loading label="Scoring mutual funds from MFAPI / AMFI NAV history…" /> : null}
+            <ErrorBanner message={mfError} />
+            {mfData && !mfLoading ? (
+              <>
+                <Notice tone="info">
+                  Ranked by 3Y/5Y NAV CAGR, Sharpe, Sortino, maximum drawdown and rolling 3-year consistency.
+                  Verified: {mfData.data_status.verified_count} · unavailable/excluded: {mfData.data_status.unavailable_count}
+                  {mfData.generated_at ? ` · generated ${formatDateTime(mfData.generated_at)}` : ""}.
+                </Notice>
+                {mfData.funds.length ? (
+                  <div className="table-wrap">
+                    <table className="lt-table">
+                      <thead>
+                        <tr>
+                          <th>Rank</th>
+                          <th>Mutual fund</th>
+                          <th>Category</th>
+                          <th>Risk</th>
+                          <th className="right">Latest NAV</th>
+                          <th className="right">3Y CAGR</th>
+                          <th className="right">5Y CAGR</th>
+                          <th className="right">Volatility</th>
+                          <th className="right">Sharpe</th>
+                          <th className="right">Sortino</th>
+                          <th className="right">Max drawdown</th>
+                          <th>Research label</th>
+                          <th className="right">Score</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {mfData.funds.map((fund) => {
+                          const tone =
+                            fund.research_label === "Top pick" ? "green" :
+                              fund.research_label === "Consider" ? "blue" :
+                                fund.research_label === "Review" ? "amber" : "red";
+                          return (
+                            <tr key={fund.scheme_code}>
+                              <td><span className="badge tone-slate">#{fund.rank ?? "—"}</span></td>
+                              <td>
+                                <strong>{fund.scheme_name}</strong>
+                                <small className="cell-sub">{fund.plan_type} plan · {fund.option_type} · code {fund.scheme_code}</small>
+                                {fund.rationale?.[0] ? <small className="cell-sub">{fund.rationale[0]}</small> : null}
+                              </td>
+                              <td>{fund.category}</td>
+                              <td><RiskPill value={fund.risk_level === "Low" || fund.risk_level === "Low to Moderate" ? "Low" : fund.risk_level === "Moderate" ? "Moderate" : "High"} /></td>
+                              <td className="right">
+                                {fund.latest_nav === null ? "—" : formatNumber(fund.latest_nav, 3)}
+                                <small className="cell-sub">{fund.latest_nav_date || "—"}</small>
+                              </td>
+                              <td className="right">{growth(fund.cagr_3y)}</td>
+                              <td className="right">{growth(fund.cagr_5y)}</td>
+                              <td className="right">{pct(fund.volatility_pct)}</td>
+                              <td className="right">{fund.sharpe === null ? "—" : fund.sharpe.toFixed(2)}</td>
+                              <td className="right">{fund.sortino === null ? "—" : fund.sortino.toFixed(2)}</td>
+                              <td className="right">{pct(fund.max_drawdown_pct)}</td>
+                              <td><span className={`pill tone-${tone}`}>{fund.research_label}</span></td>
+                              <td className="right">
+                                {fund.score === null ? "—" : fund.score.toFixed(1)}
+                                <small className="cell-sub">coverage {fund.data_coverage_pct.toFixed(0)}%</small>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <EmptyState
+                    title="No mutual funds could be scored"
+                    detail="MFAPI NAV history was unavailable for the tracked mutual-fund universe. Try refreshing later."
+                  />
+                )}
+                <ul className="tight-list">
+                  {mfData.data_status.notes.map((note) => <li key={note}>{note}</li>)}
+                </ul>
+                <p className="tiny">{mfData.disclaimer}</p>
+              </>
+            ) : null}
           </section>
 
           {compareStocks.length >= 2 ? (

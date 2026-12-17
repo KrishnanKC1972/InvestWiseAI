@@ -208,6 +208,16 @@ export function refreshLongTermScreen(): Promise<LongTermScreen> {
   return http.post<LongTermScreen>("/api/long-term/refresh");
 }
 
+export function getLongTermMutualFunds(refresh = false): Promise<import("./types").LongTermMutualFundScreen> {
+  return http.get<import("./types").LongTermMutualFundScreen>(
+    `/api/long-term/mutual-funds${refresh ? "?refresh=true" : ""}`,
+  );
+}
+
+export function refreshLongTermMutualFunds(): Promise<import("./types").LongTermMutualFundScreen> {
+  return http.post<import("./types").LongTermMutualFundScreen>("/api/long-term/mutual-funds/refresh");
+}
+
 export function getAdminDashboard(refresh = false): Promise<any> {
   return http.get(`/api/admin/dashboard${refresh ? "?refresh=true" : ""}`);
 }

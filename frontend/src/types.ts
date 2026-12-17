@@ -663,6 +663,60 @@ export interface LongTermScreen {
   disclaimer: string;
 }
 
+export interface LongTermMutualFundComponent {
+  key: string;
+  label: string;
+  max: number;
+  points: number | null;
+  detail: string;
+}
+
+export interface LongTermMutualFund {
+  rank: number | null;
+  scheme_code: string;
+  scheme_name: string;
+  category: string;
+  plan_type: string;
+  option_type: string;
+  risk_level: string;
+  latest_nav: number | null;
+  latest_nav_date: string | null;
+  returns: { "1y": number | null; "3y": number | null; "5y": number | null; "10y": number | null };
+  cagr_3y: number | null;
+  cagr_5y: number | null;
+  volatility_pct: number | null;
+  sharpe: number | null;
+  sortino: number | null;
+  max_drawdown_pct: number | null;
+  rolling_3y_avg: number | null;
+  rolling_3y_min: number | null;
+  history_years: number | null;
+  score: number | null;
+  data_coverage_pct: number;
+  eligible: boolean;
+  research_label: string;
+  rationale: string[];
+  issues: string[];
+  score_components: LongTermMutualFundComponent[];
+  source: string;
+}
+
+export interface LongTermMutualFundScreen {
+  generated_at: string;
+  as_of?: string;
+  universe_size: number;
+  scored_count?: number;
+  selected_total: number;
+  funds: LongTermMutualFund[];
+  methodology: string;
+  data_status: {
+    verified_count: number;
+    unavailable_count: number;
+    notes: string[];
+  };
+  disclaimer: string;
+}
+
 export interface MutualFundReturns {
   "1y": number | null;
   "3y": number | null;

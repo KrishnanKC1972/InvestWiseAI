@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Query
 
 from ..deps import get_current_user
 from ..services.long_term import build_screen
+from ..services.long_term_funds import build_mutual_fund_screen
 
 router = APIRouter(prefix="/api/long-term", tags=["long-term"])
 
@@ -19,3 +20,16 @@ def long_term_screen(
 @router.post("/refresh")
 def refresh_long_term(user: dict = Depends(get_current_user)):
     return build_screen(force=True)
+
+
+@router.get("/mutual-funds")
+def long_term_mutual_funds(
+    refresh: bool = Query(False, description="Force a fresh MFAPI refresh"),
+    user: dict = Depends(get_current_user),
+):
+    return build_mutual_fund_screen(force=refresh)
+
+
+@router.post("/mutual-funds/refresh")
+def refresh_long_term_mutual_funds(user: dict = Depends(get_current_user)):
+    return build_mutual_fund_screen(force=True)
