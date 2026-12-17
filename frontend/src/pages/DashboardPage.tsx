@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import {
+  ArrowRightLeft,
   ArrowUpRight,
   Banknote,
   BellRing,
@@ -11,6 +12,7 @@ import {
   TrendingDown,
   TrendingUp,
   Wallet,
+  X,
 } from "lucide-react";
 import {
   Bar,
@@ -73,6 +75,12 @@ export default function DashboardPage() {
   const [holdingBusy, setHoldingBusy] = useState(false);
   const [holdingNotice, setHoldingNotice] = useState<string | null>(null);
   const [holdingError, setHoldingError] = useState<string | null>(null);
+  const [mapOpen, setMapOpen] = useState(false);
+  const [mapHolding, setMapHolding] = useState<DashboardHolding | null>(null);
+  const [mapSource, setMapSource] = useState("");
+  const [mapTarget, setMapTarget] = useState("");
+  const [mapBusy, setMapBusy] = useState(false);
+  const [mapError, setMapError] = useState<string | null>(null);
 
   async function load(showLoader = true) {
     if (showLoader) setLoading(true);
@@ -88,6 +96,49 @@ export default function DashboardPage() {
       setError(err instanceof ApiError ? err.message : "Could not load your dashboard.");
     } finally {
       setLoading(false);
+    }
+  }
+
+  function openSymbolMap(holding: DashboardHolding) {
+    const candidates = holding.source_symbols?.length ? holding.source_symbols : [holding.symbol];
+    const source = candidates.find((symbol) => symbol !== holding.symbol) || candidates[0];
+    setMapOpen(true);
+    setMapHolding(holding);
+    setMapSource(source);
+    setMapTarget("");
+    setMapError(null);
+  }
+
+  function openGeneralSymbolMap() {
+    setMapOpen(true);
+    setMapHolding(null);
+    setMapSource("");
+    setMapTarget("");
+    setMapError(null);
+  }
+
+  function closeSymbolMap() {
+    setMapOpen(false);
+    setMapHolding(null);
+    setMapError(null);
+  }
+
+  async function saveSymbolMap(event: FormEvent) {
+    event.preventDefault();
+    setMapBusy(true);
+    setMapError(null);
+    try {
+      const result = await http.post<{ message: string }>("/api/portfolio/symbol-map", {
+        source_symbol: mapSource,
+        canonical_symbol: mapTarget,
+      });
+      setHoldingNotice(result.message);
+      closeSymbolMap();
+      await load(false);
+    } catch (err) {
+      setMapError(err instanceof ApiError ? err.message : "Could not save the symbol mapping.");
+    } finally {
+      setMapBusy(false);
     }
   }
 
@@ -441,6 +492,16 @@ export default function DashboardPage() {
         <SectionHeader
           title="Holdings"
           subtitle="Filter by stock, sector, risk or research classification."
+          action={
+            <div className="row-gap">
+              {data.symbol_mappings?.length ? (
+                <span className="badge tone-slate">{data.symbol_mappings.length} mapping(s)</span>
+              ) : null}
+              <button className="button secondary small" type="button" onClick={openGeneralSymbolMap}>
+                <ArrowRightLeft size={14} /> Apply symbol mapping
+              </button>
+            </div>
+          }
         />
         <div className="filter-bar">
           <input
@@ -478,6 +539,7 @@ export default function DashboardPage() {
                 <th>Risk</th>
                 <th>Research</th>
                 <th>Data</th>
+                <th>Symbol mapping</th>
               </tr>
             </thead>
             <tbody>
@@ -489,6 +551,14 @@ export default function DashboardPage() {
                       <ArrowUpRight size={13} />
                     </Link>
                     <small className="cell-sub">{holding.period || "Period unavailable"}</small>
+                    {(holding.broker_rows?.length || 0) > 1 ? (
+                      <small className="cell-sub">
+                        {holding.broker_rows?.length} broker rows · {holding.brokers?.join(", ")}
+                      </small>
+                    ) : null}
+                    {(holding.source_symbols?.length || 0) > 1 ? (
+                      <small className="cell-sub">Broker symbols: {holding.source_symbols?.join(", ")}</small>
+                    ) : null}
                   </td>
                   <td>{holding.sector}</td>
                   <td className="right">{formatPercent(holding.weight_pct, 1)}</td>
@@ -514,6 +584,16 @@ export default function DashboardPage() {
                         {holding.symbol_status}
                       </span>
                     ) : null}
+                  </td>
+                  <td>
+                    <button
+                      className="button ghost small"
+                      type="button"
+                      onClick={() => openSymbolMap(holding)}
+                      title="Manually map a broker symbol to the standard exchange symbol"
+                    >
+                      <ArrowRightLeft size={14} /> Map
+                    </button>
                   </td>
                 </tr>
               ))}
@@ -714,6 +794,91 @@ export default function DashboardPage() {
         <BellRing size={16} />
         <p>{data.disclaimer}</p>
       </div>
+
+      {mapOpen ? (
+        <div className="modal-backdrop" onClick={closeSymbolMap}>
+          <div className="modal" onClick={(event) => event.stopPropagation()}>
+            <div className="modal-head">
+              <div>
+                <span className="eyebrow">Manual symbol mapping</span>
+                <h3>Map broker symbol → standard symbol</h3>
+                <p>
+                  Some brokers use short codes (e.g. ADAPOR for ADANIPORTS, AXIBAN for AXISBANK).
+                  Map the broker symbol to the standard exchange symbol to merge duplicates in Holdings and Financial indicators.
+                </p>
+              </div>
+              <button className="icon-button" onClick={closeSymbolMap} aria-label="Close">
+                <X size={18} />
+              </button>
+            </div>
+            {mapError ? <div className="alert alert-error">{mapError}</div> : null}
+            <form className="form-stack" onSubmit={saveSymbolMap}>
+              <label>
+                <span>Broker / imported symbol to map</span>
+                {mapHolding?.source_symbols && mapHolding.source_symbols.length > 1 ? (
+                  <select value={mapSource} onChange={(event) => setMapSource(event.target.value)}>
+                    {mapHolding.source_symbols.map((symbol) => (
+                      <option key={symbol} value={symbol}>{symbol}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <>
+                    <input
+                      list="dashboard-source-symbol-options"
+                      value={mapSource}
+                      onChange={(event) => setMapSource(event.target.value.toUpperCase())}
+                      placeholder="e.g. ADAPOR"
+                      required
+                    />
+                    <datalist id="dashboard-source-symbol-options">
+                      {Array.from(new Set(data.holdings.flatMap((holding) => holding.source_symbols?.length ? holding.source_symbols : [holding.symbol])))
+                        .map((symbol) => <option key={symbol} value={symbol} />)}
+                    </datalist>
+                  </>
+                )}
+              </label>
+              <label>
+                <span>Standard / canonical symbol *</span>
+                <input
+                  list="dashboard-symbol-options"
+                  value={mapTarget}
+                  onChange={(event) => setMapTarget(event.target.value.toUpperCase())}
+                  placeholder="e.g. ADANIPORTS"
+                  required
+                />
+                <datalist id="dashboard-symbol-options">
+                  {Array.from(new Set(data.holdings.map((holding) => holding.symbol)))
+                    .filter((symbol) => symbol !== mapSource)
+                    .map((symbol) => <option key={symbol} value={symbol} />)}
+                </datalist>
+              </label>
+              {mapHolding?.broker_rows?.length ? (
+                <div className="alert alert-info" style={{ display: "block" }}>
+                  <strong>Broker rows in this holding</strong>
+                  <ul className="tight-list">
+                    {mapHolding.broker_rows.map((row) => (
+                      <li key={row.id}>
+                        {row.source_symbol || row.symbol} · {row.broker}
+                        {row.broker_account_label ? ` / ${row.broker_account_label}` : ""} · Qty {row.quantity ?? "—"}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+              <div className="alert alert-info">
+                This mapping is saved for your account. Future imports using <strong>{mapSource || "this symbol"}</strong> will
+                automatically use the canonical symbol, and the Holdings and Financial indicators tables will be refreshed.
+              </div>
+              <div className="form-actions">
+                <button type="button" className="button ghost" onClick={closeSymbolMap}>Cancel</button>
+                <button type="submit" className="button primary" disabled={mapBusy}>
+                  {mapBusy ? "Saving…" : "Apply mapping"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

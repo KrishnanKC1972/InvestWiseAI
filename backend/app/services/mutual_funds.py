@@ -1238,6 +1238,81 @@ def analyze_fund(fund: dict, risk_category: str | None, overlaps: list[str] | No
     }
 
 
+def _normalised_scheme_name(name: str | None) -> str:
+    text = re.sub(r"\s+", " ", (name or "").lower())
+    text = re.sub(r"\b(direct|regular|plan|growth|option|idcw|dividend|fund)\b", " ", text)
+    return re.sub(r"[^a-z0-9]", "", text)
+
+
+def _group_funds_by_scheme(funds: list[dict]) -> list[list[dict]]:
+    """Union broker rows that represent the same underlying scheme."""
+    parent = list(range(len(funds)))
+
+    def find(index: int) -> int:
+        while parent[index] != index:
+            parent[index] = parent[parent[index]]
+            index = parent[index]
+        return index
+
+    def union(a: int, b: int) -> None:
+        root_a, root_b = find(a), find(b)
+        if root_a != root_b:
+            parent[root_b] = root_a
+
+    seen: dict[tuple[str, str], int] = {}
+    for index, fund in enumerate(funds):
+        keys = []
+        code = str(fund.get("scheme_code") or "").strip()
+        isin = str(fund.get("isin") or "").strip().upper()
+        name_key = _normalised_scheme_name(fund.get("scheme_name"))
+        if code:
+            keys.append(("code", code))
+        if isin:
+            keys.append(("isin", isin))
+        if name_key:
+            keys.append(("name", name_key))
+        for key in keys:
+            if key in seen:
+                union(index, seen[key])
+            else:
+                seen[key] = index
+    groups: dict[int, list[dict]] = {}
+    for index, fund in enumerate(funds):
+        groups.setdefault(find(index), []).append(fund)
+    return list(groups.values())
+
+
+def _consolidated_raw_fund(group_funds: list[dict], group_id: str) -> dict:
+    primary = max(group_funds, key=lambda f: _num(f.get("current_value")) or 0)
+    units = sum(_num(f.get("units")) or 0 for f in group_funds)
+    invested = sum(_num(f.get("invested_amount")) or 0 for f in group_funds)
+    current = sum(_num(f.get("current_value")) or 0 for f in group_funds)
+    sip = sum(_num(f.get("sip_amount")) or 0 for f in group_funds)
+    dates = [parse_date(f.get("purchase_date")) for f in group_funds]
+    dates = [d for d in dates if d is not None]
+    brokers = sorted({str(f.get("broker") or "Manual") for f in group_funds})
+    expense_values = [_num(f.get("expense_ratio")) for f in group_funds if _num(f.get("expense_ratio")) is not None]
+    return {
+        **primary,
+        "id": group_id,
+        "units": units,
+        "avg_nav": round(invested / units, 4) if units else primary.get("avg_nav"),
+        "current_nav": round(current / units, 4) if units else primary.get("current_nav"),
+        "invested_amount": round(invested, 2),
+        "current_value": round(current, 2),
+        "sip_amount": round(sip, 2) if sip else primary.get("sip_amount"),
+        "purchase_date": min(dates).isoformat() if dates else primary.get("purchase_date"),
+        "expense_ratio": max(expense_values) if expense_values else primary.get("expense_ratio"),
+        "broker": brokers[0] if len(brokers) == 1 else "Multiple brokers",
+        "broker_account_id": primary.get("broker_account_id") if len(group_funds) == 1 else None,
+        "broker_account_label": primary.get("broker_account_label") if len(group_funds) == 1 else None,
+        "folio_masked": primary.get("folio_masked") if len(group_funds) == 1 else None,
+        "reported_xirr": None,
+        "folio_hash": None,
+        "dedupe_key": None,
+    }
+
+
 def _overlap_map(funds: list[dict]) -> dict[str, list[str]]:
     flags: dict[str, list[str]] = {fund["id"]: [] for fund in funds}
     for i, first in enumerate(funds):
@@ -1315,102 +1390,119 @@ def portfolio_summary(conn, user_id: str, risk_category: str | None) -> dict:
         if item.get("category") not in EQUITY_CATEGORIES | DEBT_CATEGORIES | {"Hybrid"}
     )
     total_value = current or 1
+    analysed_by_id = {item.get("id"): item for item in analysed}
+    raw_groups = _group_funds_by_scheme(funds)
+    group_entries: list[dict] = []
+    for group_index, group_funds in enumerate(raw_groups):
+        primary = max(group_funds, key=lambda f: _num(f.get("current_value")) or 0)
+        group_id = (
+            primary.get("id")
+            if len(group_funds) == 1
+            else f"scheme:{primary.get('scheme_code') or primary.get('isin') or group_index}:{primary.get('id')}"
+        )
+        scheme_key = (
+            f"code:{primary.get('scheme_code')}" if primary.get("scheme_code") else
+            f"isin:{str(primary.get('isin') or '').upper()}" if primary.get("isin") else
+            f"name:{_normalised_scheme_name(primary.get('scheme_name')) or primary.get('id')}"
+        )
+        group_entries.append({
+            "key": scheme_key,
+            "group_id": group_id,
+            "funds": group_funds,
+            "unique_raw": _consolidated_raw_fund(group_funds, group_id),
+        })
+
+    unique_raw_list = [entry["unique_raw"] for entry in group_entries]
+    unique_overlaps = _overlap_map(unique_raw_list)
+    consolidated_funds: list[dict] = []
+    consolidated: list[dict] = []
+    for entry in group_entries:
+        group_funds = entry["funds"]
+        unique_raw = entry["unique_raw"]
+        item = analyze_fund(unique_raw, risk_category, unique_overlaps.get(unique_raw["id"], []))
+        raw_items = [analysed_by_id[f["id"]] for f in group_funds if f.get("id") in analysed_by_id]
+        broker_rows = [
+            {
+                "fund_id": raw.get("id"),
+                "scheme_name": raw.get("scheme_name"),
+                "broker": raw.get("broker") or "Manual",
+                "broker_account_label": raw.get("broker_account_label"),
+                "folio_masked": raw.get("folio_masked"),
+                "plan_type": raw.get("plan_type"),
+                "option_type": raw.get("option_type"),
+                "units": raw.get("units"),
+                "avg_nav": raw.get("avg_nav"),
+                "current_nav": raw.get("current_nav"),
+                "invested_amount": raw.get("invested_amount"),
+                "current_value": raw.get("current_value"),
+                "xirr_pct": raw.get("xirr_pct"),
+                "statement_date": raw.get("statement_date"),
+            }
+            for raw in raw_items
+        ]
+        brokers = sorted({row["broker"] for row in broker_rows if row["broker"]})
+        if len(group_funds) > 1:
+            xirr_items = [
+                (raw.get("xirr_pct"), raw.get("current_value") or 0)
+                for raw in raw_items
+                if raw.get("xirr_pct") is not None and (raw.get("current_value") or 0) > 0
+            ]
+            if xirr_items:
+                item["xirr_pct"] = round(
+                    sum(rate * weight for rate, weight in xirr_items) / sum(weight for _, weight in xirr_items), 2
+                )
+                item["xirr_basis"] = "Value-weighted average of XIRR across broker/platform rows."
+            item["expense_flag"] = any(raw.get("expense_flag") for raw in raw_items)
+            item["broker"] = brokers[0] if len(brokers) == 1 else "Multiple brokers"
+            item["broker_account_label"] = None
+            item["folio_masked"] = None
+            item["statement_date"] = None
+        item.update({
+            "scheme_key": entry["key"],
+            "fund_ids": [f["id"] for f in group_funds],
+            "broker_rows": broker_rows,
+            "broker_count": len(brokers),
+            "scheme_codes": sorted({str(f.get("scheme_code")) for f in group_funds if f.get("scheme_code")}),
+        })
+        consolidated_funds.append(item)
+
+        units = sum(raw.get("units") or 0 for raw in raw_items)
+        invested_group = sum(raw.get("invested_amount") or 0 for raw in raw_items)
+        current_group = sum(raw.get("current_value") or 0 for raw in raw_items)
+        pnl_group = sum(raw.get("unrealized_pnl") or 0 for raw in raw_items)
+        consolidated.append({
+            "scheme_key": entry["key"],
+            "scheme_label": item.get("scheme_name") or unique_raw.get("scheme_name"),
+            "scheme_codes": sorted({str(f.get("scheme_code")) for f in group_funds if f.get("scheme_code")}),
+            "categories": sorted({raw.get("category") for raw in raw_items if raw.get("category")}),
+            "plans": sorted({raw.get("plan_type") for raw in raw_items if raw.get("plan_type")}),
+            "units": round(units, 4),
+            "invested_amount": round(invested_group, 2),
+            "current_value": round(current_group, 2),
+            "unrealized_pnl": round(pnl_group, 2),
+            "weighted_avg_nav": round(invested_group / units, 4) if units else None,
+            "xirr_pct": item.get("xirr_pct"),
+            "broker_count": len(brokers),
+            "holding_count": len(broker_rows),
+            "brokers": broker_rows,
+        })
+    consolidated.sort(key=lambda item: item["current_value"], reverse=True)
+
     recommendations = [
         {
             "id": item["id"], "scheme_name": item["scheme_name"], "action": item["action"],
             "sip_action": item["sip_action"], "redemption_action": item["redemption_action"],
-            "rationale": item["rationale"], "priority": "High" if item["action"] in {"Review", "Reduce exposure", "Switch/Review"} else "Medium",
+            "rationale": item["rationale"],
+            "priority": "High" if item["action"] in {"Review", "Reduce exposure", "Switch/Review"} else "Medium",
         }
-        for item in analysed if item["action"] != "Continue"
+        for item in consolidated_funds if item["action"] != "Continue"
     ]
-
-    grouped: dict[str, dict] = {}
-    for item in analysed:
-        scheme_code = item.get("scheme_code")
-        name = item.get("scheme_name") or ""
-        cleaned = re.sub(r"\b(direct|regular|plan|growth|option|idcw|dividend|fund)\b", " ", name.lower())
-        cleaned = re.sub(r"[^a-z0-9]", "", cleaned)
-        if cleaned:
-            key = f"name:{cleaned}"
-        elif scheme_code:
-            key = f"code:{scheme_code}"
-        else:
-            key = f"id:{item.get('id')}"
-        group = grouped.setdefault(
-            key,
-            {
-                "scheme_key": key,
-                "scheme_label": name,
-                "scheme_codes": set(),
-                "categories": set(),
-                "plans": set(),
-                "units": 0.0,
-                "invested_amount": 0.0,
-                "current_value": 0.0,
-                "unrealized_pnl": 0.0,
-                "xirr_items": [],
-                "brokers": [],
-            },
-        )
-        group["units"] += item.get("units") or 0.0
-        group["invested_amount"] += item.get("invested_amount") or 0.0
-        group["current_value"] += item.get("current_value") or 0.0
-        group["unrealized_pnl"] += item.get("unrealized_pnl") or 0.0
-        if scheme_code:
-            group["scheme_codes"].add(str(scheme_code))
-        if item.get("category"):
-            group["categories"].add(item["category"])
-        if item.get("plan_type"):
-            group["plans"].add(item["plan_type"])
-        if item.get("xirr_pct") is not None and (item.get("current_value") or 0) > 0:
-            group["xirr_items"].append((item["xirr_pct"], item["current_value"]))
-        group["brokers"].append(
-            {
-                "fund_id": item.get("id"),
-                "scheme_name": item.get("scheme_name"),
-                "broker": item.get("broker") or "Manual",
-                "broker_account_label": item.get("broker_account_label"),
-                "folio_masked": item.get("folio_masked"),
-                "plan_type": item.get("plan_type"),
-                "option_type": item.get("option_type"),
-                "units": item.get("units"),
-                "invested_amount": item.get("invested_amount"),
-                "current_value": item.get("current_value"),
-                "xirr_pct": item.get("xirr_pct"),
-                "statement_date": item.get("statement_date"),
-            }
-        )
-    consolidated: list[dict] = []
-    for group in grouped.values():
-        xirr_items = group["xirr_items"]
-        group_xirr = (
-            round(sum(rate * weight for rate, weight in xirr_items) / sum(weight for _, weight in xirr_items), 2)
-            if xirr_items else None
-        )
-        units = group["units"]
-        consolidated.append(
-            {
-                "scheme_key": group["scheme_key"],
-                "scheme_label": group["scheme_label"],
-                "scheme_codes": sorted(group["scheme_codes"]),
-                "categories": sorted(group["categories"]),
-                "plans": sorted(group["plans"]),
-                "units": round(units, 4),
-                "invested_amount": round(group["invested_amount"], 2),
-                "current_value": round(group["current_value"], 2),
-                "unrealized_pnl": round(group["unrealized_pnl"], 2),
-                "weighted_avg_nav": round(group["invested_amount"] / units, 4) if units else None,
-                "xirr_pct": group_xirr,
-                "broker_count": len({row["broker"] for row in group["brokers"]}),
-                "holding_count": len(group["brokers"]),
-                "brokers": group["brokers"],
-            }
-        )
-    consolidated.sort(key=lambda item: item["current_value"], reverse=True)
 
     return {
         "as_of": _now(),
         "funds": analysed,
+        "consolidated_funds": consolidated_funds,
+        "unique_count": len(consolidated_funds),
         "count": len(analysed),
         "summary": {
             "total_invested": round(invested, 2),
@@ -1424,7 +1516,7 @@ def portfolio_summary(conn, user_id: str, risk_category: str | None) -> dict:
             ),
             "sip_monthly": round(sum(item.get("sip_amount") or 0 for item in analysed), 2),
             "high_expense_count": sum(1 for item in analysed if item.get("expense_flag")),
-            "overlap_count": sum(1 for item in analysed if item.get("overlaps")),
+            "overlap_count": sum(1 for item in consolidated_funds if item.get("overlaps")),
             "data_unavailable_count": sum(1 for item in analysed if not item.get("data_available")),
             "nav_history_unavailable_count": sum(1 for item in analysed if not item.get("nav_history_available")),
             "broker_count": len({item.get("broker") or "Manual" for item in analysed}),

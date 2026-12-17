@@ -16,6 +16,7 @@ from pathlib import Path
 
 from ..config import settings
 from . import mutual_funds
+from .symbol_mapping import apply_equity_mappings_to_holdings, get_equity_mapping_dict
 from .broker_parsers import SUPPORTED_EXTENSIONS, ParseResult, get_parser
 from .finance_math import hash_identifier, mask_identifier, parse_date, safe_json_load
 from .market_data import get_sector
@@ -846,12 +847,17 @@ def get_import(conn, user_id: str, import_id: str) -> dict | None:
 def get_consolidated_portfolio(conn, user_id: str) -> dict:
     risk_row = conn.execute("SELECT risk_category FROM profiles WHERE user_id=?", (user_id,)).fetchone()
     risk_category = risk_row["risk_category"] if risk_row else None
-    holdings = [dict(row) for row in conn.execute(
+    raw_holdings = [dict(row) for row in conn.execute(
         "SELECT * FROM holdings WHERE user_id=? ORDER BY symbol, COALESCE(broker,'Manual'), COALESCE(broker_account_label,'')",
         (user_id,),
     ).fetchall()]
+    mappings = get_equity_mapping_dict(conn, user_id)
+    holdings = apply_equity_mappings_to_holdings(raw_holdings, mappings)
     valued = value_holdings(holdings)
     brokerwise_stocks = valued["items"]
+    source_symbol_by_id = {row["id"]: row.get("source_symbol") for row in holdings}
+    for item in brokerwise_stocks:
+        item["source_symbol"] = source_symbol_by_id.get(item["id"]) or item.get("symbol")
 
     stock_groups: dict[str, dict] = {}
     total_stock_value = sum(item.get("market_value") or 0 for item in brokerwise_stocks)
@@ -883,7 +889,7 @@ def get_consolidated_portfolio(conn, user_id: str) -> dict:
         if not group["company_name"] and item.get("company_name"):
             group["company_name"] = item.get("company_name")
         group["brokers"].append({
-            "id": item["id"], "symbol": item.get("symbol"), "broker": item.get("broker") or "Manual",
+            "id": item["id"], "symbol": item.get("symbol"), "source_symbol": item.get("source_symbol") or item.get("symbol"), "broker": item.get("broker") or "Manual",
             "broker_account_label": item.get("broker_account_label"),
             "broker_account_id": item.get("broker_account_id"),
             "quantity": item.get("quantity"), "avg_price": item.get("avg_price"),

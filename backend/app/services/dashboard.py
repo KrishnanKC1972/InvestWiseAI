@@ -7,11 +7,110 @@ from concurrent.futures import ThreadPoolExecutor
 from ..config import settings
 from ..runtime import runtime_info
 from .analysis import build_stock_analysis
-from .market_data import get_indices, iso
+from .market_data import get_indices, get_sector, iso
 from .news import get_portfolio_news
 from .portfolio import value_holdings
 from .risk import assess
 from .schemes import list_schemes
+from .symbol_mapping import apply_equity_mappings_to_holdings, get_equity_mapping_dict
+
+
+def _num(value) -> float:
+    try:
+        return float(value) if value not in (None, "") else 0.0
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _group_equity_holdings(holdings: list[dict]) -> list[dict]:
+    """Group broker rows by canonical symbol and exchange for the dashboard."""
+    groups: dict[tuple[str, str], list[dict]] = {}
+    for holding in holdings:
+        key = (str(holding.get("symbol") or "").upper(), str(holding.get("exchange") or "NSE").upper())
+        groups.setdefault(key, []).append(holding)
+    grouped: list[dict] = []
+    for (symbol, exchange), rows in groups.items():
+        first = dict(rows[0])
+        quantity = sum(_num(row.get("quantity")) for row in rows)
+        cost = sum(_num(row.get("quantity")) * _num(row.get("avg_price")) for row in rows)
+        avg_price = round(cost / quantity, 4) if quantity else 0.0
+        dates = [row.get("purchase_date") for row in rows if row.get("purchase_date")]
+        source_symbols = sorted({str(row.get("source_symbol") or row.get("symbol") or "").upper() for row in rows if row.get("source_symbol") or row.get("symbol")})
+        brokers = sorted({str(row.get("broker") or "Manual") for row in rows})
+        all_statement = bool(rows) and all(
+            row.get("use_statement_valuation") and row.get("statement_price") is not None for row in rows
+        )
+        statement_value = None
+        statement_price = None
+        statement_pnl = None
+        statement_pnl_pct = None
+        statement_date = None
+        if all_statement and quantity:
+            statement_value = round(
+                sum(
+                    _num(row.get("statement_value"))
+                    if row.get("statement_value") is not None
+                    else _num(row.get("quantity")) * _num(row.get("statement_price"))
+                    for row in rows
+                ),
+                2,
+            )
+            statement_price = round(statement_value / quantity, 4)
+            statement_pnl = round(
+                sum(
+                    _num(row.get("statement_pnl"))
+                    if row.get("statement_pnl") is not None
+                    else _num(row.get("quantity")) * (_num(row.get("statement_price")) - _num(row.get("avg_price")))
+                    for row in rows
+                ),
+                2,
+            )
+            statement_pnl_pct = round(statement_pnl / cost * 100, 2) if cost else None
+            dates_stmt = [row.get("statement_date") for row in rows if row.get("statement_date")]
+            statement_date = max(dates_stmt) if dates_stmt else None
+        item = {
+            **first,
+            "id": rows[0]["id"] if len(rows) == 1 else f"group:{symbol}:{exchange}",
+            "symbol": symbol,
+            "exchange": exchange,
+            "quantity": round(quantity, 6),
+            "avg_price": avg_price,
+            "purchase_date": min(dates) if dates else first.get("purchase_date"),
+            "sector": next(
+                (str(row.get("sector")).strip() for row in rows if str(row.get("sector") or "").strip()),
+                None,
+            ) or get_sector(symbol),
+            "company_name": next((row.get("company_name") for row in rows if row.get("company_name")), first.get("company_name")),
+            "isin": next((row.get("isin") for row in rows if row.get("isin")), first.get("isin")),
+            "broker": brokers[0] if len(brokers) == 1 else "Multiple brokers",
+            "broker_account_label": first.get("broker_account_label") if len(rows) == 1 else None,
+            "use_statement_valuation": 1 if all_statement else 0,
+            "statement_price": statement_price,
+            "statement_value": statement_value,
+            "statement_pnl": statement_pnl,
+            "statement_pnl_pct": statement_pnl_pct,
+            "statement_date": statement_date,
+            "source_symbols": source_symbols or [symbol],
+            "brokers": brokers,
+            "broker_count": len(brokers),
+            "holding_ids": [row["id"] for row in rows],
+            "broker_rows": [
+                {
+                    "id": row["id"],
+                    "source_symbol": row.get("source_symbol") or row.get("symbol"),
+                    "symbol": row.get("symbol"),
+                    "broker": row.get("broker") or "Manual",
+                    "broker_account_label": row.get("broker_account_label"),
+                    "quantity": row.get("quantity"),
+                    "avg_price": row.get("avg_price"),
+                    "statement_date": row.get("statement_date"),
+                }
+                for row in rows
+            ],
+        }
+        grouped.append(item)
+    grouped.sort(key=lambda row: row["symbol"])
+    return grouped
 
 
 def _profile(conn: sqlite3.Connection, user_id: str) -> tuple[dict | None, dict | None]:
@@ -27,9 +126,12 @@ def _profile(conn: sqlite3.Connection, user_id: str) -> tuple[dict | None, dict 
 
 def build_dashboard(conn: sqlite3.Connection, user_id: str) -> dict:
     profile, assessment = _profile(conn, user_id)
-    holdings = [dict(r) for r in conn.execute(
+    raw_holdings = [dict(r) for r in conn.execute(
         "SELECT * FROM holdings WHERE user_id=? ORDER BY symbol", (user_id,)
     ).fetchall()]
+    mappings = get_equity_mapping_dict(conn, user_id)
+    mapped_holdings = apply_equity_mappings_to_holdings(raw_holdings, mappings)
+    holdings = _group_equity_holdings(mapped_holdings)
     valued = value_holdings(holdings)
     category = assessment["risk_category"] if assessment else None
     weights = {item["symbol"]: item["weight_pct"] for item in valued["items"]}
@@ -47,8 +149,15 @@ def build_dashboard(conn: sqlite3.Connection, user_id: str) -> dict:
         items.append({
             "symbol": holding["symbol"],
             "exchange": holding["exchange"],
+            "source_symbols": holding.get("source_symbols") or [holding["symbol"]],
+            "brokers": holding.get("brokers") or [holding.get("broker") or "Manual"],
+            "broker_count": holding.get("broker_count", 1),
+            "broker_rows": holding.get("broker_rows") or [],
+            "holding_ids": holding.get("holding_ids") or [holding.get("id")],
             "sector": holding["sector"] or analysis["sector"],
             "weight_pct": weights.get(holding["symbol"]),
+            "quantity": holding.get("quantity"),
+            "avg_price": holding.get("avg_price"),
             "price": analysis["quote"].get("price"),
             "market_value": next(
                 (i["market_value"] for i in valued["items"] if i["id"] == holding["id"]), None
@@ -235,6 +344,10 @@ def build_dashboard(conn: sqlite3.Connection, user_id: str) -> dict:
             "per_symbol": news.get("per_symbol", []),
         },
         "financial_indicators": financial_indicators,
+        "symbol_mappings": [
+            {"source_symbol": source, "canonical_symbol": canonical}
+            for source, canonical in sorted(mappings.items())
+        ],
         "scheme_comparison": {
             "schemes": scheme_comparison["schemes"][:4],
             "methodology": scheme_comparison["methodology"],

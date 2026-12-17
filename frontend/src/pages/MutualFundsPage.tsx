@@ -231,13 +231,32 @@ export default function MutualFundsPage() {
     }
   }
 
-  function toggleSelected(id: string) {
+  function fundIdsFor(fund: MutualFundAnalysis): string[] {
+    return fund.fund_ids && fund.fund_ids.length ? fund.fund_ids : [fund.id];
+  }
+
+  function toggleSelected(fund: MutualFundAnalysis) {
+    const ids = fundIdsFor(fund);
     setSelected((current) => {
       const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      const allOn = ids.every((id) => next.has(id));
+      ids.forEach((id) => (allOn ? next.delete(id) : next.add(id)));
       return next;
     });
+  }
+
+  async function removeFundGroup(fund: MutualFundAnalysis) {
+    const ids = fundIdsFor(fund);
+    if (!window.confirm(`Delete all ${ids.length} broker/platform rows for ${fund.scheme_name}? This cannot be undone.`)) return;
+    setBusy(true);
+    try {
+      await bulkDeleteMutualFunds(ids);
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not delete the holdings.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   const allSelected = Boolean(data && data.funds.length > 0 && data.funds.every((fund) => selected.has(fund.id)));
@@ -293,6 +312,8 @@ export default function MutualFundsPage() {
   }
 
   const summary = data?.summary;
+  const uniqueFunds = data?.consolidated_funds ?? data?.funds ?? [];
+  const rawFundById = new Map((data?.funds || []).map((fund) => [fund.id, fund]));
 
   return (
     <div className="page-stack">
@@ -496,7 +517,7 @@ export default function MutualFundsPage() {
           <section className="panel">
             <SectionHeader
               title="Holdings & analysis"
-              subtitle="Every fund carries its NAV source, XIRR basis, risk metrics and rule-based action."
+              subtitle="Unique schemes across broker/platform rows. Expand a scheme to view or edit its individual broker positions."
               action={
                 <div className="row-gap">
                   {selected.size ? (
@@ -504,7 +525,9 @@ export default function MutualFundsPage() {
                       <Trash2 size={14} /> Delete selected ({selected.size})
                     </button>
                   ) : null}
-                  <span className="badge tone-slate">{data.funds.length} funds</span>
+                  <span className="badge tone-slate">
+                    {uniqueFunds.length} unique fund(s) · {data.funds.length} broker row(s)
+                  </span>
                 </div>
               }
             />
@@ -526,16 +549,30 @@ export default function MutualFundsPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.funds.map((fund) => (
+                  {uniqueFunds.map((fund) => (
                     <Fragment key={fund.id}>
                       <tr>
                         <td>
                           <input
                             type="checkbox"
-                            checked={selected.has(fund.id)}
-                            onChange={() => toggleSelected(fund.id)}
+                            checked={fundIdsFor(fund).every((id) => selected.has(id))}
+                            onChange={() => toggleSelected(fund)}
                             aria-label={`Select ${fund.scheme_name}`}
                           />
+                        </td>
+                        <td>
+                          <strong>{fund.scheme_name}</strong>
+                          <small className="cell-sub">
+                            {(fund.broker_count && fund.broker_count > 1)
+                              ? `${fund.broker_count} brokers/platforms · ${(fund.broker_rows || []).length} rows`
+                              : `${fund.broker || "Manual"}${fund.broker_account_label ? ` / ${fund.broker_account_label}` : ""} · Folio ${fund.folio_masked || "—"}`}
+                            {" "}· {fund.amc || "AMC unavailable"}
+                          </small>
+                          {(fund.broker_rows?.length || 0) > 1 ? (
+                            <small className="cell-sub">
+                              {fund.broker_rows?.map((row) => `${row.broker}${row.broker_account_label ? ` / ${row.broker_account_label}` : ""} (${formatNumber(row.units, 2)}u)`).join(" · ")}
+                            </small>
+                          ) : null}
                         </td>
                         <td>
                           <strong>{fund.scheme_name}</strong>
@@ -554,8 +591,14 @@ export default function MutualFundsPage() {
                         <td>
                           <div className="row-gap">
                             <button className="icon-button" title="Details" onClick={() => setExpandedId(expandedId === fund.id ? null : fund.id)}><Search size={15} /></button>
-                            <button className="icon-button" title="Edit" onClick={() => openEdit(fund)}><Pencil size={15} /></button>
-                            <button className="icon-button" title="Delete" onClick={() => removeFund(fund.id)}><Trash2 size={15} /></button>
+                            {fundIdsFor(fund).length === 1 ? (
+                              <button className="icon-button" title="Edit" onClick={() => openEdit(fund)}><Pencil size={15} /></button>
+                            ) : null}
+                            {fundIdsFor(fund).length === 1 ? (
+                              <button className="icon-button" title="Delete" onClick={() => removeFund(fund.id)}><Trash2 size={15} /></button>
+                            ) : (
+                              <button className="icon-button danger" title="Delete all broker rows for this scheme" onClick={() => removeFundGroup(fund)}><Trash2 size={15} /></button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -570,6 +613,41 @@ export default function MutualFundsPage() {
                                 <p><strong>Redemption:</strong> {fund.redemption_action}</p>
                                 <p className="tiny">{fund.tax_note}</p>
                                 {fund.overlaps.length ? <Notice tone="warn">Overlap: {fund.overlaps.join("; ")}</Notice> : null}
+                                {(fund.broker_rows?.length || 0) > 0 ? (
+                                  <>
+                                    <h3>Broker / platform positions</h3>
+                                    <div className="table-wrap">
+                                      <table>
+                                        <thead><tr><th>Broker / folio</th><th>Plan</th><th className="right">Units</th><th className="right">Invested</th><th className="right">Current</th><th /></tr></thead>
+                                        <tbody>
+                                          {fund.broker_rows?.map((row) => {
+                                            const raw = rawFundById.get(row.fund_id);
+                                            return (
+                                              <tr key={row.fund_id}>
+                                                <td>
+                                                  <strong>{row.broker}{row.broker_account_label ? ` / ${row.broker_account_label}` : ""}</strong>
+                                                  <small className="cell-sub">Folio {row.folio_masked || "—"}{row.statement_date ? ` · ${row.statement_date}` : ""}</small>
+                                                </td>
+                                                <td>{row.plan_type || "—"} / {row.option_type || "—"}</td>
+                                                <td className="right">{formatNumber(row.units, 3)}</td>
+                                                <td className="right">{formatCurrency(row.invested_amount)}</td>
+                                                <td className="right">{formatCurrency(row.current_value)}</td>
+                                                <td>
+                                                  {raw ? (
+                                                    <div className="row-gap">
+                                                      <button className="icon-button" title="Edit broker row" onClick={() => openEdit(raw)}><Pencil size={14} /></button>
+                                                      <button className="icon-button danger" title="Delete broker row" onClick={() => removeFund(raw.id)}><Trash2 size={14} /></button>
+                                                    </div>
+                                                  ) : null}
+                                                </td>
+                                              </tr>
+                                            );
+                                          })}
+                                        </tbody>
+                                      </table>
+                                    </div>
+                                  </>
+                                ) : null}
                               </div>
                               <div>
                                 <h3>Risk & data</h3>
@@ -592,7 +670,7 @@ export default function MutualFundsPage() {
                   ))}
                 </tbody>
               </table>
-              {!data.funds.length ? <EmptyState title="No mutual fund holdings yet" detail="Upload a statement or add a holding manually." /> : null}
+              {!uniqueFunds.length ? <EmptyState title="No mutual fund holdings yet" detail="Upload a statement or add a holding manually." /> : null}
             </div>
           </section>
 

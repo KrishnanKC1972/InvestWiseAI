@@ -439,3 +439,39 @@ def test_bulk_delete_mutual_funds_is_scoped_to_user(client):
     assert [fund["id"] for fund in remaining_a] == [ids_a[2]]
     remaining_b = client.get("/api/mutual-funds/holdings", headers=headers_b).json()["funds"]
     assert [fund["id"] for fund in remaining_b] == [id_b]
+
+def test_equity_manual_symbol_mapping_merges_holdings_and_financial_indicators(client):
+    headers, _ = register(client, f"mapper-{uuid.uuid4().hex[:8]}@example.com")
+    for symbol, qty, price in [("ADANIPORTS", 10, 1000), ("ADAPOR", 5, 1200)]:
+        response = client.post(
+            "/api/portfolio/holdings", headers=headers,
+            json={
+                "symbol": symbol, "exchange": "NSE", "quantity": qty, "avg_price": price,
+                **({"sector": "Industrials"} if symbol == "ADANIPORTS" else {}),
+            },
+        )
+        assert response.status_code == 201, response.text
+    before = client.get("/api/dashboard", headers=headers)
+    assert before.status_code == 200, before.text
+    assert {row["symbol"] for row in before.json()["holdings"]} == {"ADANIPORTS", "ADAPOR"}
+    mapping = client.post(
+        "/api/portfolio/symbol-map", headers=headers,
+        json={"source_symbol": "ADAPOR", "canonical_symbol": "ADANIPORTS"},
+    )
+    assert mapping.status_code == 200, mapping.text
+    assert mapping.json()["matched_holdings"] == 1
+    after = client.get("/api/dashboard", headers=headers)
+    assert after.status_code == 200, after.text
+    data = after.json()
+    assert len(data["holdings"]) == 1
+    holding = data["holdings"][0]
+    assert holding["symbol"] == "ADANIPORTS"
+    assert holding["quantity"] == 15
+    assert holding["sector"] == "Industrials"
+    assert holding["broker_rows"] and len(holding["broker_rows"]) == 2
+    assert set(holding["source_symbols"]) == {"ADANIPORTS", "ADAPOR"}
+    assert len(data["financial_indicators"]) == 1
+    assert data["financial_indicators"][0]["symbol"] == "ADANIPORTS"
+    mappings = client.get("/api/portfolio/symbol-mappings", headers=headers)
+    assert mappings.status_code == 200
+    assert mappings.json()["count"] == 1

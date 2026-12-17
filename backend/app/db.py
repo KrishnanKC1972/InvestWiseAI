@@ -114,6 +114,18 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS symbol_mappings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    asset_kind TEXT NOT NULL DEFAULT 'equity',
+    source_key TEXT NOT NULL,
+    canonical_key TEXT NOT NULL,
+    canonical_label TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(user_id, asset_kind, source_key)
+);
+
 CREATE TABLE IF NOT EXISTS password_reset_tokens (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -412,6 +424,7 @@ CREATE INDEX IF NOT EXISTS idx_chunks_report ON report_chunks(report_id);
 CREATE INDEX IF NOT EXISTS idx_chat_conversation ON chat_messages(user_id, conversation_id);
 CREATE INDEX IF NOT EXISTS idx_audit_user ON audit_logs(user_id);
 CREATE INDEX IF NOT EXISTS idx_password_reset_user ON password_reset_tokens(user_id);
+CREATE INDEX IF NOT EXISTS idx_symbol_mappings_user ON symbol_mappings(user_id, asset_kind);
 CREATE INDEX IF NOT EXISTS idx_profile_assessments_user ON profile_assessments(user_id, version);
 CREATE INDEX IF NOT EXISTS idx_mf_user ON mutual_funds(user_id);
 CREATE INDEX IF NOT EXISTS idx_assets_user_type ON other_assets(user_id, asset_type);

@@ -305,6 +305,16 @@ def test_mutual_funds_from_two_platforms_are_separate_and_consolidated(client, m
     mf = body["mutual_funds"]
     assert mf["count"] == 3
     assert {fund["broker"] for fund in mf["funds"]} == {"ICICI Direct", "Zerodha"}
+    unique = mf["consolidated_funds"]
+    assert len(unique) == 2
+    hdfc_unique = next(item for item in unique if "hdfc" in item["scheme_name"].lower())
+    assert hdfc_unique["broker_count"] == 2
+    assert len(hdfc_unique["fund_ids"]) == 2
+    assert hdfc_unique["units"] == 200
+    assert hdfc_unique["invested_amount"] == 30000
+    assert hdfc_unique["current_value"] == 35000
+    rec_schemes = [rec["scheme_name"].lower() for rec in mf["recommendations"]]
+    assert len(rec_schemes) == len(set(rec_schemes))
     groups = mf["consolidated_by_scheme"]
     hdfc = next(group for group in groups if "hdfc" in group["scheme_label"].lower())
     assert hdfc["broker_count"] == 2

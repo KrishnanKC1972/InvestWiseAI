@@ -110,6 +110,12 @@ class BulkDeleteRequest(BaseModel):
     ids: list[str] = Field(min_length=1, max_length=5000)
 
 
+class SymbolMapRequest(BaseModel):
+    source_symbol: str = Field(min_length=1, max_length=40)
+    canonical_symbol: str = Field(min_length=1, max_length=40)
+    canonical_label: str | None = Field(default=None, max_length=120)
+
+
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     conversation_id: str | None = None

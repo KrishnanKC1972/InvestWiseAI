@@ -23,6 +23,7 @@ from .insurance import insurance_summary
 from .loans import loan_summary
 from .mutual_funds import DEBT_CATEGORIES, EQUITY_CATEGORIES, portfolio_summary
 from .portfolio import value_holdings
+from .symbol_mapping import apply_equity_mappings_to_holdings, get_equity_mapping_dict
 from .properties import property_summary
 from .retirement import _age_guidance, build_retirement_plan, get_retirement_profile
 from .risk import assess
@@ -829,9 +830,10 @@ def build_financial_health(conn, user_id: str) -> dict:
     risk_3 = assessment["risk_category"] if assessment else None
     risk_4 = _wealth_risk_category(assessment)
 
-    holdings = [dict(row) for row in conn.execute(
+    raw_holdings = [dict(row) for row in conn.execute(
         "SELECT * FROM holdings WHERE user_id=? ORDER BY symbol", (user_id,)
     ).fetchall()]
+    holdings = apply_equity_mappings_to_holdings(raw_holdings, get_equity_mapping_dict(conn, user_id))
     valued = value_holdings(holdings)
     equity_value = valued["summary"].get("total_market_value") or 0.0
     equity_invested = valued["summary"].get("total_invested") or 0.0

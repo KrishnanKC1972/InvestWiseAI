@@ -8,7 +8,8 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 
 from ..db import db_dependency
 from ..deps import audit, get_current_user
-from ..schemas import BulkDeleteRequest, HoldingInput, HoldingUpdate, SellRequest
+from ..schemas import BulkDeleteRequest, HoldingInput, HoldingUpdate, SellRequest, SymbolMapRequest
+from ..services import symbol_mapping
 from ..services.market_data import get_sector
 from ..services.portfolio import parse_holdings_file, value_holdings
 
@@ -204,6 +205,37 @@ def record_sale(
         "remaining_quantity": max(0, remaining),
         "note": "This records a user-confirmed sale. The application does not execute trades.",
     }
+
+
+@router.get("/symbol-mappings")
+def symbol_mappings(conn: sqlite3.Connection = Depends(db_dependency), user: dict = Depends(get_current_user)):
+    mappings = symbol_mapping.list_equity_mappings(conn, user["id"])
+    return {"mappings": mappings, "count": len(mappings)}
+
+
+@router.post("/symbol-map")
+def map_symbol(
+    payload: SymbolMapRequest,
+    request: Request,
+    conn: sqlite3.Connection = Depends(db_dependency),
+    user: dict = Depends(get_current_user),
+):
+    try:
+        result = symbol_mapping.save_equity_mapping(
+            conn, user["id"], payload.source_symbol, payload.canonical_symbol, payload.canonical_label
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    audit(
+        conn, user["id"], "holding.symbol_mapped",
+        f"{result['source_symbol']}->{result['canonical_symbol']}", request,
+    )
+    message = (
+        f"{result['source_symbol']} mapping removed."
+        if result.get("removed")
+        else f"{result['source_symbol']} now maps to {result['canonical_symbol']}. Duplicate holdings are merged across brokers."
+    )
+    return {"message": message, **result}
 
 
 @router.get("/realized")

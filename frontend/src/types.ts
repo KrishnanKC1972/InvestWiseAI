@@ -353,11 +353,29 @@ export interface Analysis {
   disclaimer: string;
 }
 
+export interface DashboardBrokerRow {
+  id: string;
+  source_symbol: string | null;
+  symbol: string | null;
+  broker: string;
+  broker_account_label: string | null;
+  quantity: number | null;
+  avg_price: number | null;
+  statement_date: string | null;
+}
+
 export interface DashboardHolding {
   symbol: string;
   exchange: string;
+  source_symbols?: string[];
+  brokers?: string[];
+  broker_count?: number;
+  broker_rows?: DashboardBrokerRow[];
+  holding_ids?: string[];
   sector: string;
   weight_pct: number | null;
+  quantity?: number | null;
+  avg_price?: number | null;
   price: number | null;
   market_value: number | null;
   unrealized_pnl_pct: number | null;
@@ -471,6 +489,7 @@ export interface Dashboard {
     source: string;
     values: Record<string, number | null>;
   }[];
+  symbol_mappings?: { source_symbol: string; canonical_symbol: string }[];
   scheme_comparison: {
     schemes: Scheme[];
     methodology: string;
@@ -785,11 +804,33 @@ export interface MutualFundAnalysis {
   redemption_action: string;
   rationale: string[];
   tax_note: string;
+  scheme_key?: string;
+  fund_ids?: string[];
+  broker_count?: number;
+  scheme_codes?: string[];
+  broker_rows?: {
+    fund_id: string;
+    scheme_name: string;
+    broker: string;
+    broker_account_label: string | null;
+    folio_masked: string | null;
+    plan_type: string | null;
+    option_type: string | null;
+    units: number | null;
+    avg_nav: number | null;
+    current_nav: number | null;
+    invested_amount: number | null;
+    current_value: number | null;
+    xirr_pct: number | null;
+    statement_date: string | null;
+  }[];
 }
 
 export interface MutualFundSummaryResponse {
   as_of: string;
   funds: MutualFundAnalysis[];
+  consolidated_funds?: MutualFundAnalysis[];
+  unique_count?: number;
   count: number;
   summary: {
     total_invested: number;
