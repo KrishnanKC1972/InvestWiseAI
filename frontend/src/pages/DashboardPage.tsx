@@ -188,27 +188,6 @@ export default function DashboardPage() {
         </section>
       ) : null}
 
-      <Link className="panel lt-cta-banner" to="/long-term">
-        <div>
-          <span className="eyebrow">New · Long-term fundamental research</span>
-          <h2>Top 30 Fundamentally Strong Stocks for Long-Term Investment</h2>
-          <p>
-            10 Large-Cap, 10 Mid-Cap and 10 Small-Cap businesses screened for durable growth,
-            ROE/ROCE, low leverage, cash flow and reasonable valuation over a 5-10 year horizon.
-            Tabs, filters, sorting, comparison and a transparent refresh are included.
-          </p>
-          <div className="badge-row">
-            <span className="badge tone-green">Large-Cap</span>
-            <span className="badge tone-blue">Mid-Cap</span>
-            <span className="badge tone-purple">Small-Cap</span>
-            <span className="badge tone-amber">Research, not advice</span>
-          </div>
-        </div>
-        <span className="button secondary">
-          Open long-term screen <ArrowUpRight size={16} />
-        </span>
-      </Link>
-
       {!kpis.holdings_count ? (
         <div className="panel">
           <EmptyState

@@ -851,7 +851,7 @@ def build_financial_health(conn, user_id: str) -> dict:
 
     asset_totals = assets["totals"]
     savings_value = asset_totals.get("savings", 0.0)
-    fd_value = asset_totals.get("fd", 0.0)
+    fd_value = round(asset_totals.get("fd", 0.0) + asset_totals.get("online_fd", 0.0), 2)
     pf_value = asset_totals.get("provident_fund", 0.0)
     ulip_value = asset_totals.get("ulip", 0.0)
     raw_legacy_real_estate = round(asset_totals.get("real_estate", 0.0), 2)
@@ -981,7 +981,7 @@ def build_financial_health(conn, user_id: str) -> dict:
         {"name": "Equity mutual funds", "value": round(equity_mf, 2)},
         {"name": "Hybrid mutual funds", "value": round(hybrid_mf, 2)},
         {"name": "Debt / liquid mutual funds", "value": round(debt_mf + liquid_mf, 2)},
-        {"name": "Fixed deposits", "value": round(fd_value, 2)},
+        {"name": "Post Office & Online Platform FDs", "value": round(fd_value, 2)},
         {"name": "Bank savings", "value": round(savings_value, 2)},
         {"name": "Provident funds", "value": round(pf_value, 2)},
         {"name": "ULIPs", "value": round(ulip_value, 2)},
@@ -1017,7 +1017,7 @@ def build_financial_health(conn, user_id: str) -> dict:
         if asset["asset_type"] == "real_estate":
             if legacy_real_estate_value:
                 passive_income_monthly += (analytics.get("net_annual_rental_income") or 0) / 12
-        if asset["asset_type"] == "fd":
+        if asset["asset_type"] in {"fd", "online_fd"}:
             passive_income_monthly += (asset.get("current_value") or 0) * ((analytics.get("interest_rate") or 0) / 100) / 12
     passive_income_monthly += module_inputs.get("pension_income_guaranteed", 0.0) + module_inputs.get("pension_income_variable", 0.0)
     passive_income_monthly += estimated_monthly_dividend
@@ -1277,6 +1277,8 @@ def build_financial_health(conn, user_id: str) -> dict:
             "equity_unrealized_pnl": round(equity_pnl, 2),
             "mutual_funds": round(mf["summary"].get("current_value") or 0.0, 2),
             "fixed_deposits": round(fd_value, 2),
+            "post_office_fd": round(asset_totals.get("fd", 0.0), 2),
+            "online_platform_fd": round(asset_totals.get("online_fd", 0.0), 2),
             "bank_savings": round(savings_value, 2),
             "provident_funds": round(pf_value, 2),
             "ulips": round(ulip_value, 2),

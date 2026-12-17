@@ -622,6 +622,13 @@ def _seed_brokers(conn: sqlite3.Connection) -> None:
     )
 
 
+def _migrate_other_assets(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        "UPDATE other_assets SET asset_type='commercial_investment' WHERE asset_type='hospital_investment'"
+    )
+    conn.commit()
+
+
 def _migrate_legacy_properties(conn: sqlite3.Connection) -> None:
     rows = conn.execute(
         "SELECT * FROM other_assets WHERE asset_type='real_estate'"
@@ -726,4 +733,5 @@ def init_db() -> None:
         _migrate_properties(conn)
         _migrate_property_valuations(conn)
         _seed_brokers(conn)
+        _migrate_other_assets(conn)
         _migrate_legacy_properties(conn)

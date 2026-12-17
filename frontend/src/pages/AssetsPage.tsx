@@ -21,15 +21,15 @@ import { EmptyState, ErrorBanner, Loading, Notice, SectionHeader } from "../comp
 import { FormField, FormGrid, MetricGrid, MetricTile } from "../components/forms";
 
 const ASSET_TABS: { value: string; label: string }[] = [
-  { value: "fd", label: "Fixed deposits" },
-  { value: "savings", label: "Bank savings" },
+  { value: "fd", label: "Post Office FD" },
+  { value: "online_fd", label: "Online Platform FD" },
+  { value: "savings", label: "FD & Other Bank Savings" },
   { value: "epf", label: "EPF" },
   { value: "ppf", label: "PPF" },
   { value: "vpf", label: "VPF" },
   { value: "ulip", label: "ULIPs" },
   { value: "gold", label: "Gold" },
   { value: "unlisted_shares", label: "Unlisted shares" },
-  { value: "hospital_investment", label: "Hospital investments" },
   { value: "commercial_investment", label: "Commercial investments" },
   { value: "other", label: "Other" },
 ];
@@ -52,18 +52,24 @@ const BUSINESS_INVESTMENT_SPECS: DetailSpec[] = [
   { key: "notes", label: "Other notes" },
 ];
 
+const FD_SPECS: DetailSpec[] = [
+  { key: "principal", label: "Principal amount", type: "number" },
+  { key: "current_value", label: "Current accumulated value", type: "number" },
+  { key: "interest_rate", label: "Interest rate (%)", type: "number" },
+  { key: "compounding", label: "Compounding", type: "select", options: ["quarterly", "monthly", "half-yearly", "annual"] },
+  { key: "deposit_date", label: "Deposit date", type: "date" },
+  { key: "maturity_date", label: "Maturity date", type: "date" },
+  { key: "payout_frequency", label: "Interest payout frequency" },
+  { key: "cumulative", label: "Cumulative FD", type: "checkbox" },
+  { key: "premature_withdrawal", label: "Premature withdrawal conditions" },
+  { key: "tax_treatment", label: "Tax treatment", hint: "Interest is generally taxable at slab rates; verify." },
+];
+
 const DETAIL_SPECS: Record<string, DetailSpec[]> = {
-  fd: [
-    { key: "principal", label: "Principal amount", type: "number" },
-    { key: "current_value", label: "Current accumulated value", type: "number" },
-    { key: "interest_rate", label: "Interest rate (%)", type: "number" },
-    { key: "compounding", label: "Compounding", type: "select", options: ["quarterly", "monthly", "half-yearly", "annual"] },
-    { key: "deposit_date", label: "Deposit date", type: "date" },
-    { key: "maturity_date", label: "Maturity date", type: "date" },
-    { key: "payout_frequency", label: "Interest payout frequency" },
-    { key: "cumulative", label: "Cumulative FD", type: "checkbox" },
-    { key: "premature_withdrawal", label: "Premature withdrawal conditions" },
-    { key: "tax_treatment", label: "Tax treatment", hint: "Interest is generally taxable at slab rates; verify." },
+  fd: FD_SPECS,
+  online_fd: [
+    { key: "platform_name", label: "Platform / issuer name", hint: "e.g. Wint Wealth, Grip Invest, Jiraaf; enter issuer name if known." },
+    ...FD_SPECS,
   ],
   savings: [
     { key: "current_balance", label: "Current balance", type: "number" },
@@ -223,7 +229,7 @@ function detailText(details: Record<string, any>, key: string): string {
 
 function analyticsSummary(asset: OtherAssetRecord): string {
   const a = asset.analytics || {};
-  if (asset.asset_type === "fd") {
+  if (["fd", "online_fd"].includes(asset.asset_type)) {
     return `Rate ${formatPercent(a.interest_rate)} · Real return ${formatPercent(a.real_return_vs_inflation_pct)} · Maturity ${formatCurrency(a.projected_maturity_value)}`;
   }
   if (asset.asset_type === "ulip") {
@@ -238,7 +244,7 @@ function analyticsSummary(asset: OtherAssetRecord): string {
   if (asset.asset_type === "gold") {
     return `${a.carat ?? "—"}K · ${formatNumber(a.weight_grams, 2)} g · Rate ${formatCurrency(a.market_rate_per_gram)}/g · Value ${formatCurrency(a.current_value)}`;
   }
-  if (["unlisted_shares", "hospital_investment", "commercial_investment"].includes(asset.asset_type)) {
+  if (["unlisted_shares", "commercial_investment"].includes(asset.asset_type)) {
     const parts: string[] = [];
     if (a.unrealized_gain !== undefined && a.unrealized_gain !== null) {
       parts.push(`Gain ${formatCurrency(a.unrealized_gain)} (${formatPercent(a.return_pct)})`);
@@ -510,7 +516,11 @@ export default function AssetsPage() {
   const typeTotals = data?.totals || {};
   const insuranceInvestmentValue = insurance?.totals.total_current_value || 0;
   const totalOtherAssets = (typeTotals.total_current_value || 0) + insuranceInvestmentValue;
-  const filtered = (data?.assets || []).filter((asset) => asset.asset_type === activeType);
+  const filtered = (data?.assets || []).filter((asset) =>
+    activeType === "commercial_investment"
+      ? ["commercial_investment", "hospital_investment"].includes(asset.asset_type)
+      : asset.asset_type === activeType,
+  );
   const specs = DETAIL_SPECS[form.asset_type] || [];
   const healthPolicies = (insurance?.policies || []).filter((policy) => HEALTH_POLICY_TYPES.has(policy.policy_type));
   const lifePolicies = (insurance?.policies || []).filter((policy) => !HEALTH_POLICY_TYPES.has(policy.policy_type));
@@ -529,12 +539,12 @@ export default function AssetsPage() {
           <span className="eyebrow">Wealth management · Other investments</span>
           <h2>Other Investments & Assets</h2>
           <p>
-            Record fixed deposits, bank savings, EPF/PPF/VPF, ULIPs, gold, unlisted shares, hospital
-            or commercial business investments, health/term cover and insurance investments from
-            providers such as LIC, Tata AIA and ICICI Prudential Life. Gold value is calculated from
-            carat, weight and the current market rate you enter. Account and policy numbers are
-            stored only as masked identifiers and hashes. Real estate is managed separately in the
-            Properties module.
+            Record Post Office FDs, online platform FDs (such as Wint Wealth, Grip Invest or Jiraaf),
+            FD & Other Bank Savings, EPF/PPF/VPF, ULIPs, gold, unlisted shares, commercial business investments,
+            health/term cover and insurance investments from providers such as LIC, Tata AIA and
+            ICICI Prudential Life. Gold value is calculated from carat, weight and the current market
+            rate you enter. Account and policy numbers are stored only as masked identifiers and
+            hashes. Real estate is managed separately in the Properties module.
           </p>
         </div>
         <div className="form-actions">
@@ -565,14 +575,14 @@ export default function AssetsPage() {
               hint={`Includes insurance investment value of ${formatCurrency(insuranceInvestmentValue)}`}
               tone="blue"
             />
-            <MetricTile label="Fixed deposits" value={formatCurrency(typeTotals.fd)} />
+            <MetricTile label="Post Office FD" value={formatCurrency(typeTotals.fd)} />
+            <MetricTile label="Online Platform FD" value={formatCurrency(typeTotals.online_fd)} hint="Wint Wealth, Grip Invest, Jiraaf, etc." />
             <MetricTile label="Provident funds" value={formatCurrency(typeTotals.provident_fund)} />
             <MetricTile label="ULIPs" value={formatCurrency(typeTotals.ulip)} />
-            <MetricTile label="Bank savings" value={formatCurrency(typeTotals.savings)} />
+            <MetricTile label="FD & Other Bank Savings" value={formatCurrency(typeTotals.savings)} />
             <MetricTile label="Gold" value={formatCurrency(typeTotals.gold)} />
             <MetricTile label="Unlisted shares" value={formatCurrency(typeTotals.unlisted_shares)} />
-            <MetricTile label="Hospital investments" value={formatCurrency(typeTotals.hospital_investment)} />
-            <MetricTile label="Commercial investments" value={formatCurrency(typeTotals.commercial_investment)} />
+            <MetricTile label="Commercial investments" value={formatCurrency((typeTotals.commercial_investment || 0) + (typeTotals.hospital_investment || 0))} />
             <MetricTile label="Other" value={formatCurrency(typeTotals.other)} />
             <MetricTile label="Health cover (medical only)" value={formatCurrency(insurance?.totals.total_health_sum_insured)} tone="green" />
             <MetricTile label="Life insurance cover" value={formatCurrency(insurance?.totals.total_life_sum_insured)} tone="blue" />
@@ -711,7 +721,7 @@ export default function AssetsPage() {
                   <tbody>
                     {filtered.map((asset) => (
                       <tr key={asset.id}>
-                        <td><strong>{asset.name}</strong><small className="cell-sub">{asset.asset_type.replace("_", " ")}</small></td>
+                        <td><strong>{asset.name}</strong><small className="cell-sub">{ASSET_TABS.find((tab) => tab.value === asset.asset_type)?.label || (asset.asset_type === "hospital_investment" ? "Commercial investments" : asset.asset_type.replace(/_/g, " "))}</small></td>
                         <td>{asset.institution || "—"}</td>
                         <td>{asset.identifier_masked || "—"}</td>
                         <td>{formatCurrency(asset.invested_amount)}</td>

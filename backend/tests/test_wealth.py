@@ -440,6 +440,13 @@ def test_additional_investment_asset_types(client):
                 "ownership_pct": 20, "annual_profit_share": 60_000,
             },
         },
+        {
+            "asset_type": "online_fd", "name": "Wint Wealth FD", "institution": "Wint Wealth",
+            "details": {
+                "platform_name": "Wint Wealth", "principal": 300_000, "current_value": 315_000,
+                "interest_rate": 9.5, "maturity_date": "2028-06-30",
+            },
+        },
     ]
     created = []
     for payload in payloads:
@@ -449,19 +456,34 @@ def test_additional_investment_asset_types(client):
     shares = next(item for item in created if item["asset_type"] == "unlisted_shares")
     assert shares["invested_amount"] == 100000
     assert shares["current_value"] == 250000
+    # Hospital investments are merged into Commercial investments.
+    hospital = next(item for item in created if item["name"] == "City Hospital stake")
+    assert hospital["asset_type"] == "commercial_investment"
+    online_fd = next(item for item in created if item["asset_type"] == "online_fd")
+    assert online_fd["current_value"] == 315000
 
     summary = client.get("/api/assets", headers=headers).json()
+    online_fd_summary = next(item for item in summary["assets"] if item["asset_type"] == "online_fd")
+    assert online_fd_summary["analytics"]["interest_rate"] == 9.5
     shares = next(item for item in summary["assets"] if item["asset_type"] == "unlisted_shares")
     assert shares["analytics"]["unrealized_gain"] == 150000
     assert summary["totals"]["unlisted_shares"] == 250000
-    assert summary["totals"]["hospital_investment"] == 2500000
-    assert summary["totals"]["commercial_investment"] == 1200000
-    assert summary["totals"]["total_current_value"] == 3950000
+    assert "hospital_investment" not in summary["totals"]
+    assert summary["totals"]["commercial_investment"] == 3700000
+    assert summary["totals"]["online_fd"] == 315000
+    assert summary["totals"]["total_current_value"] == 4265000
+    labels = {row["asset_type"]: row["label"] for row in summary["by_type"]}
+    assert labels["online_fd"] == "Online Platform FD"
+    assert labels["commercial_investment"] == "Commercial investments"
+    from app.services.assets import ASSET_LABELS
+    assert ASSET_LABELS["fd"] == "Post Office FD"
 
     health = client.get("/api/wealth/health", headers=headers).json()
+    assert health["asset_breakdown"]["fixed_deposits"] == 315000
+    assert health["asset_breakdown"]["online_platform_fd"] == 315000
     assert health["asset_breakdown"]["other_assets"] == 3950000
-    assert health["net_worth"]["total_investments"] == 3950000
-    assert health["net_worth"]["total_assets"] == 3950000
+    assert health["net_worth"]["total_investments"] == 4265000
+    assert health["net_worth"]["total_assets"] == 4265000
 
 
 def test_health_insurance_crud_and_wealth_summary(client):

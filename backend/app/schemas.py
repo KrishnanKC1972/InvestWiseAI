@@ -194,7 +194,7 @@ class InsurancePolicyInput(BaseModel):
 
 class OtherAssetInput(BaseModel):
     asset_type: Literal[
-        "fd", "savings", "epf", "ppf", "vpf", "ulip", "gold", "unlisted_shares",
+        "fd", "online_fd", "savings", "epf", "ppf", "vpf", "ulip", "gold", "unlisted_shares",
         "hospital_investment", "commercial_investment", "real_estate", "other",
     ]
     name: str = Field(min_length=2, max_length=200)

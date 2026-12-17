@@ -22,22 +22,25 @@ from .finance_math import (
 )
 
 ASSET_TYPES = (
-    "fd", "savings", "epf", "ppf", "vpf", "ulip", "gold", "unlisted_shares",
+    "fd", "online_fd", "savings", "epf", "ppf", "vpf", "ulip", "gold", "unlisted_shares",
     "hospital_investment", "commercial_investment", "real_estate", "other",
 )
+FD_TYPES = ("fd", "online_fd")
 PROVIDENT_TYPES = ("epf", "ppf", "vpf")
-INVESTMENT_TYPES = ("unlisted_shares", "hospital_investment", "commercial_investment")
+INVESTMENT_TYPES = ("unlisted_shares", "commercial_investment")
+LEGACY_ASSET_TYPE_ALIASES = {"hospital_investment": "commercial_investment"}
 ASSET_LABELS = {
-    "fd": "Fixed deposit",
-    "savings": "Bank savings",
+    "fd": "Post Office FD",
+    "online_fd": "Online Platform FD",
+    "savings": "FD & Other Bank Savings",
     "epf": "Employee Provident Fund",
     "ppf": "Public Provident Fund",
     "vpf": "Voluntary Provident Fund",
     "ulip": "ULIP",
     "gold": "Gold",
     "unlisted_shares": "Unlisted shares",
-    "hospital_investment": "Hospital / healthcare investment",
-    "commercial_investment": "Commercial / business investment",
+    "hospital_investment": "Commercial investments",
+    "commercial_investment": "Commercial investments",
     "real_estate": "Real estate",
     "other": "Other asset",
 }
@@ -81,13 +84,13 @@ def _derive_current_value(asset_type: str, details: dict, current_value: float |
         return current_value
     mapping = {
         "fd": ("current_value", "current_accumulated_value", "maturity_value", "principal"),
+        "online_fd": ("current_value", "current_accumulated_value", "maturity_value", "principal"),
         "savings": ("current_balance", "balance", "current_value"),
         "epf": ("current_balance", "balance"),
         "ppf": ("current_balance", "balance"),
         "vpf": ("current_balance", "balance"),
         "ulip": ("fund_value", "current_fund_value", "surrender_value"),
         "unlisted_shares": ("current_value", "fair_value", "estimated_value"),
-        "hospital_investment": ("current_value", "fair_value", "estimated_value"),
         "commercial_investment": ("current_value", "fair_value", "estimated_value"),
         "real_estate": ("current_market_value", "current_value", "estimated_value"),
         "other": ("current_value", "value"),
@@ -103,7 +106,7 @@ def _derive_current_value(asset_type: str, details: dict, current_value: float |
 def _derive_invested(asset_type: str, details: dict, invested: float | None) -> float | None:
     if invested is not None:
         return invested
-    if asset_type == "fd":
+    if asset_type in FD_TYPES:
         return _detail_float(details, "principal", "invested_amount")
     if asset_type == "savings":
         return _detail_float(details, "principal", "invested_amount", "current_balance", "current_value")
@@ -134,6 +137,7 @@ def serialize_asset(row) -> dict:
 
 def _normalise(data: dict) -> dict:
     asset_type = str(data.get("asset_type") or "").strip().lower()
+    asset_type = LEGACY_ASSET_TYPE_ALIASES.get(asset_type, asset_type)
     if asset_type not in ASSET_TYPES:
         raise ValueError("Unsupported asset type")
     name = str(data.get("name") or "").strip()
@@ -240,6 +244,7 @@ def delete_asset(conn, user_id: str, asset_id: str) -> bool:
 
 
 def _fd_calc(asset: dict, details: dict) -> dict:
+    asset_type = asset["asset_type"]
     principal = _detail_float(details, "principal", "invested_amount") or asset.get("invested_amount")
     rate = _detail_float(details, "interest_rate", "rate_pct")
     current = asset.get("current_value")
@@ -253,6 +258,12 @@ def _fd_calc(asset: dict, details: dict) -> dict:
         years = years_between(deposit or date.today(), maturity) or 0
         projected_maturity = round(principal * ((1 + rate / 100 / periods) ** (periods * years)), 2)
     real_return = round(rate - settings.inflation_pct, 2) if rate is not None else None
+    notes = [
+        "FD rates are user-entered; compare with the current card rate and applicable deposit-insurance limits.",
+        "Real return is the stated rate minus the configured inflation assumption.",
+    ]
+    if asset_type == "online_fd":
+        notes.insert(0, "Online platform FDs (e.g., Wint Wealth, Grip, Jiraaf) may be issued by NBFCs/co-operatives and are not always covered by bank DICGC insurance; verify issuer credit risk, platform terms, lock-in and taxation.")
     return {
         "principal": principal,
         "current_value": current,
@@ -264,10 +275,7 @@ def _fd_calc(asset: dict, details: dict) -> dict:
         "projected_maturity_value": projected_maturity,
         "premature_withdrawal": details.get("premature_withdrawal"),
         "tax_treatment": details.get("tax_treatment") or "Interest is generally taxable at slab rates; verify current rules.",
-        "notes": [
-            "FD rates are user-entered; compare with the bank's current card rate and DICGC insurance limits.",
-            "Real return is the stated rate minus the configured inflation assumption.",
-        ],
+        "notes": notes,
     }
 
 
@@ -455,7 +463,7 @@ def _real_estate_calc(asset: dict, details: dict) -> dict:
 def asset_analysis(asset: dict) -> dict:
     details = asset.get("details") or {}
     asset_type = asset["asset_type"]
-    if asset_type == "fd":
+    if asset_type in FD_TYPES:
         analytics = _fd_calc(asset, details)
     elif asset_type in PROVIDENT_TYPES:
         analytics = _pf_calc(asset, details)
@@ -502,6 +510,8 @@ def asset_summary(conn, user_id: str) -> dict:
     totals: dict[str, float] = {}
     for item in assets:
         bucket = "provident_fund" if item["asset_type"] in PROVIDENT_TYPES else item["asset_type"]
+        if bucket == "hospital_investment":
+            bucket = "commercial_investment"
         totals[bucket] = round(totals.get(bucket, 0) + (item.get("current_value") or 0), 2)
     total = round(sum(item.get("current_value") or 0 for item in assets), 2)
     invested = round(sum(item.get("invested_amount") or 0 for item in assets), 2)
