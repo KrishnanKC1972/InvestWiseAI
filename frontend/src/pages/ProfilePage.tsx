@@ -20,6 +20,20 @@ interface ProfileFormState {
   liquidity_need: string;
 }
 
+const TOLERANCE_LABELS: Record<string, string> = {
+  loss_reaction: "Loss reaction",
+  experience: "Investing experience",
+  return_preference: "Return preference",
+  volatility_comfort: "Volatility comfort",
+  knowledge: "Knowledge",
+  decision_style: "Decision style",
+  horizon_attitude: "Recovery patience",
+};
+
+function clampPct(value: number | null | undefined): number {
+  return Math.max(0, Math.min(100, Number(value || 0)));
+}
+
 const DEFAULTS: ProfileFormState = {
   age: "35",
   annual_income: "1500000",
@@ -336,6 +350,54 @@ function AssessmentCard({ assessment }: { assessment: RiskAssessment }) {
       </div>
       <p>{assessment.explanation}</p>
 
+      <div className="risk-flow" aria-label="How the risk category is derived">
+        <div className="risk-flow-top">
+          <div className="risk-flow-card tolerance">
+            <span>Willingness · questionnaire</span>
+            <strong>{assessment.tolerance_score ?? "—"}<small>/100</small></strong>
+            <em>48% weight</em>
+          </div>
+          <div className="risk-flow-card capacity">
+            <span>Financial capacity</span>
+            <strong>{assessment.capacity_score ?? "—"}<small>/100</small></strong>
+            <em>52% weight</em>
+          </div>
+        </div>
+        <div className="risk-flow-equation">
+          <span>48% willingness + 52% capacity</span>
+          <span aria-hidden="true">→</span>
+        </div>
+        <div className="risk-flow-card result">
+          <span>Blended category</span>
+          <strong>{assessment.risk_category}</strong>
+          <em>Blended score {assessment.overall_score ?? "—"}/100</em>
+        </div>
+      </div>
+
+      <div className="risk-scale">
+        <div className="risk-scale-title">
+          <span>Category scale</span>
+          <strong>Blended score: {assessment.overall_score ?? "—"}/100</strong>
+        </div>
+        <div className="risk-scale-track">
+          <span className="risk-scale-zone conservative" style={{ width: "42%" }}>Conservative</span>
+          <span className="risk-scale-zone moderate" style={{ width: "26%" }}>Moderate</span>
+          <span className="risk-scale-zone aggressive" style={{ width: "32%" }}>Aggressive</span>
+          {assessment.overall_score !== null && assessment.overall_score !== undefined ? (
+            <span
+              className="risk-scale-marker"
+              style={{ left: `${clampPct(assessment.overall_score)}%` }}
+              title={`Blended score ${assessment.overall_score}/100`}
+            />
+          ) : null}
+        </div>
+        <div className="risk-scale-ticks"><span>0</span><span>42</span><span>68</span><span>100</span></div>
+        <p className="tiny">
+          Each parameter is scored 0–100. Willingness and capacity are blended 48:52; below 42 is Conservative,
+          42–67.9 is Moderate and 68+ is Aggressive. Low capacity can cap the category.
+        </p>
+      </div>
+
       <div className="score-block">
         <div>
           <div className="score-label"><span>Risk tolerance</span><strong>{assessment.tolerance_score ?? "—"}/100</strong></div>
@@ -347,15 +409,41 @@ function AssessmentCard({ assessment }: { assessment: RiskAssessment }) {
         </div>
       </div>
 
-      <div className="assessment-components">
-        <h4><Target size={15} /> Capacity drivers</h4>
-        {assessment.capacity_components.map((component) => (
-          <div className="component-row" key={component.name}>
-            <span>{component.name}</span>
-            <div className="mini-meter"><span style={{ width: `${Math.max(0, Math.min(100, component.score))}%` }} /></div>
-            <strong>{component.score}</strong>
-          </div>
-        ))}
+      <div className="risk-param-grid">
+        <div className="risk-param-card">
+          <h4><ShieldCheck size={14} /> Willingness parameters (questionnaire)</h4>
+          {assessment.tolerance_components.length ? assessment.tolerance_components.map((component) => (
+            <div className="risk-param-row" key={component.id || component.question}>
+              <div className="risk-param-label">
+                <span>{TOLERANCE_LABELS[component.id || ""] || component.question || "Question"}</span>
+                <strong>{component.score}/{component.max ?? 4}</strong>
+              </div>
+              <div className="risk-param-meter">
+                <span style={{ width: `${clampPct((component.score / (component.max || 4)) * 100)}%` }} />
+              </div>
+            </div>
+          )) : <p className="tiny">Answer at least four questionnaire questions to see this chart.</p>}
+        </div>
+        <div className="risk-param-card">
+          <h4><Target size={14} /> Capacity parameters (financial)</h4>
+          {assessment.capacity_components.map((component) => (
+            <div className="risk-param-row" key={component.name}>
+              <div className="risk-param-label">
+                <span>
+                  {component.name}
+                  {component.weight ? <small> · {Math.round(component.weight * 100)}% weight</small> : <small> · penalty</small>}
+                </span>
+                <strong className={component.score < 0 ? "negative" : ""}>{component.score}</strong>
+              </div>
+              <div className="risk-param-meter">
+                <span
+                  className={component.score < 0 ? "penalty" : ""}
+                  style={{ width: `${clampPct(component.score)}%` }}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
 
       {assessment.strengths?.length ? (
