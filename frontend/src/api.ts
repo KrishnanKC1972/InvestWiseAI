@@ -208,6 +208,10 @@ export function refreshLongTermScreen(): Promise<LongTermScreen> {
   return http.post<LongTermScreen>("/api/long-term/refresh");
 }
 
+export function getAdminDashboard(refresh = false): Promise<any> {
+  return http.get(`/api/admin/dashboard${refresh ? "?refresh=true" : ""}`);
+}
+
 // --- Mutual funds ---
 export function getMutualFunds(): Promise<MutualFundSummaryResponse> {
   return http.get<MutualFundSummaryResponse>("/api/mutual-funds");

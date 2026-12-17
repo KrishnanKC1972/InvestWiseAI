@@ -4,6 +4,7 @@ import { useAuth } from "./auth";
 import Layout from "./components/Layout";
 import { Loading } from "./components/ui";
 
+const AdminDashboardPage = lazy(() => import("./pages/AdminDashboardPage"));
 const ArchitecturePage = lazy(() => import("./pages/ArchitecturePage"));
 const AssetsPage = lazy(() => import("./pages/AssetsPage"));
 const BrokerImportPage = lazy(() => import("./pages/BrokerImportPage"));
@@ -52,6 +53,7 @@ export default function App() {
           <Route path="/profile" element={<ProfilePage />} />
           <Route path="/schemes" element={<SchemesPage />} />
           <Route path="/architecture" element={<ArchitecturePage />} />
+          <Route path="/admin" element={<AdminDashboardPage />} />
         </Route>
         <Route path="/" element={<Navigate to={token ? "/dashboard" : "/login"} replace />} />
         <Route path="*" element={<NotFoundPage />} />

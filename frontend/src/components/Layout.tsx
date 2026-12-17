@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import {
   BookOpen,
   Building2,
+  Gauge,
   CreditCard,
   HeartPulse,
   Home,
@@ -56,6 +57,7 @@ const TITLES: Record<string, string> = {
   "/profile": "Investor risk profile",
   "/schemes": "Scheme comparison",
   "/architecture": "Technical architecture",
+  "/admin": "Admin Dashboard",
 };
 
 export default function Layout() {
@@ -138,6 +140,9 @@ export default function Layout() {
             <span className="status-pill">
               <span className="dot" /> Research mode
             </span>
+            <Link className="button ghost small architecture-link" to="/admin" title="Admin dashboard">
+              <Gauge size={15} /> <span className="arch-link-text">Admin Dashboard</span>
+            </Link>
             <Link className="button ghost small architecture-link" to="/architecture" title="Technical architecture">
               <BookOpen size={15} /> <span className="arch-link-text">Architecture</span>
             </Link>

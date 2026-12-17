@@ -28,6 +28,7 @@ logging.basicConfig(
 logger = logging.getLogger("investwise")
 
 from .routers import (  # noqa: E402
+    admin,
     analysis,
     assets,
     auth,
@@ -213,6 +214,7 @@ app.include_router(wealth.router)
 app.include_router(properties.router)
 app.include_router(broker_portfolio.router)
 app.include_router(mcp.router)
+app.include_router(admin.router)
 
 
 @app.get("/api/health")
