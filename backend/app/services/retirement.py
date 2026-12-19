@@ -324,6 +324,16 @@ def _module_retirement_inputs(conn, user_id: str) -> dict:
         )
     except Exception:
         real_estate_equity = 0.0
+    ulip_value = 0.0
+    try:
+        from .ulip import ulip_summary
+
+        ulip_data = ulip_summary(conn, user_id)
+        ulip_value = round(
+            ulip_data.get("summary", {}).get("total_current_value", 0.0) or 0.0, 2
+        )
+    except Exception:
+        ulip_value = 0.0
     return {
         "pf_balance": round(pf_balance, 2),
         "pf_monthly": round(pf_monthly, 2),
@@ -337,6 +347,7 @@ def _module_retirement_inputs(conn, user_id: str) -> dict:
         "spouse_pension_monthly": round(spouse_pension_monthly, 2),
         "spouse_pension_income": round(spouse_pension_income, 2),
         "real_estate_equity": real_estate_equity,
+        "ulip_value": ulip_value,
     }
 
 
@@ -597,8 +608,10 @@ def calculate_plan(profile: dict, module_inputs: dict, overrides: dict | None = 
     additional_savings = float(profile.get("current_retirement_savings") or 0)
     additional_monthly = float(profile.get("monthly_retirement_contribution") or 0)
     real_estate_equity = float(module_inputs.get("real_estate_equity") or 0.0)
+    ulip_value = float(module_inputs.get("ulip_value") or 0.0)
     current_savings = round(
-        module_inputs["pf_balance"] + module_inputs["pension_balance"] + additional_savings + real_estate_equity, 2
+        module_inputs["pf_balance"] + module_inputs["pension_balance"]
+        + ulip_value + additional_savings + real_estate_equity, 2
     )
     monthly_contribution = round(module_inputs["pf_monthly"] + module_inputs["pension_monthly"] + additional_monthly, 2)
     monthly_pension = round(
@@ -769,6 +782,7 @@ def calculate_plan(profile: dict, module_inputs: dict, overrides: dict | None = 
             "post_retirement_return_pct": base_post,
             "withdrawal_rate_pct": withdrawal_rate,
             "current_retirement_savings": current_savings,
+            "ulip_current_value": round(ulip_value, 2),
             "monthly_retirement_contribution": monthly_contribution,
             "monthly_pension_income": monthly_pension,
             "spouse_age": spouse_age,
@@ -790,6 +804,7 @@ def calculate_plan(profile: dict, module_inputs: dict, overrides: dict | None = 
         "sources": {
             "provident_fund_balance": module_inputs["pf_balance"],
             "pension_balance": module_inputs["pension_balance"],
+            "ulip_current_value": round(ulip_value, 2),
             "additional_retirement_savings": additional_savings,
             "real_estate_equity": round(real_estate_equity, 2),
             "provident_fund_monthly": module_inputs["pf_monthly"],

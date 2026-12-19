@@ -2492,6 +2492,22 @@ select { appearance: none; }
 .risk-param-meter span { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #3cbfb1, #6ee7d9); }
 .risk-param-meter span.penalty { background: #f87171; }
 
+.lt-industry-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; flex-wrap: wrap; }
+.lt-industry-head > div:first-child { flex: 1; min-width: 260px; }
+.lt-industry-drivers { display: flex; flex-direction: column; gap: 3px; margin-top: 8px; color: var(--muted); font-size: 10px; line-height: 1.5; }
+.lt-industry-drivers strong { color: var(--text-soft); }
+.lt-industry-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 12px; margin-top: 14px; }
+.lt-company-card { border: 1px solid var(--border-soft); border-radius: 12px; padding: 12px; background: rgba(9, 21, 35, 0.5); }
+.lt-company-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.lt-company-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); gap: 8px; margin-bottom: 10px; }
+.lt-company-metrics div { border: 1px solid var(--border-soft); border-radius: 8px; padding: 6px 8px; background: rgba(6, 16, 29, 0.45); }
+.lt-company-metrics span { display: block; color: var(--muted); font-size: 8.6px; text-transform: uppercase; letter-spacing: 0.04em; }
+.lt-company-metrics strong { display: block; color: var(--text); font-size: 11px; margin-top: 2px; }
+.lt-company-sections { display: flex; flex-direction: column; gap: 5px; }
+.lt-company-sections p { margin: 0; color: var(--muted); font-size: 10px; line-height: 1.5; }
+.lt-company-sections strong { color: var(--text-soft); }
+.lt-company-foot { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--border-soft); color: var(--muted); font-size: 9px; line-height: 1.4; }
+
 .admin-kv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
 .admin-kv { border: 1px solid var(--border-soft); border-radius: 10px; padding: 10px 11px; background: rgba(9, 21, 35, 0.48); min-width: 0; }
 .admin-kv span { display: block; color: var(--muted); font-size: 9px; text-transform: uppercase; letter-spacing: 0.055em; }
@@ -3025,3 +3041,9 @@ select { appearance: none; }
 .row-gap { display: flex; align-items: center; gap: 8px; }
 
 
+
+.ulip-policy-card { display: flex; flex-direction: column; gap: 8px; }
+.allocation-bars { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.allocation-row { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.bar-track { height: 6px; border-radius: 999px; background: var(--panel-3); overflow: hidden; }
+.bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #4fd1c5, #60a5fa); }

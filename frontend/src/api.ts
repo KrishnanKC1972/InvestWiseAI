@@ -20,6 +20,8 @@ import type {
   RetirementPlan,
   RetirementProfile,
   RetirementResponse,
+  UlipRefreshResponse,
+  UlipSummaryResponse,
   WealthHealth,
   WealthSnapshot,
 } from "./types";
@@ -218,6 +220,16 @@ export function refreshLongTermMutualFunds(): Promise<import("./types").LongTerm
   return http.post<import("./types").LongTermMutualFundScreen>("/api/long-term/mutual-funds/refresh");
 }
 
+export function getLongTermIndustryOutlook(refresh = false): Promise<import("./types").LongTermIndustryOutlook> {
+  return http.get<import("./types").LongTermIndustryOutlook>(
+    `/api/long-term/industry-outlook${refresh ? "?refresh=true" : ""}`,
+  );
+}
+
+export function refreshLongTermIndustryOutlook(): Promise<import("./types").LongTermIndustryOutlook> {
+  return http.post<import("./types").LongTermIndustryOutlook>("/api/long-term/industry-outlook/refresh");
+}
+
 export function getAdminDashboard(refresh = false): Promise<any> {
   return http.get(`/api/admin/dashboard${refresh ? "?refresh=true" : ""}`);
 }
@@ -293,6 +305,57 @@ export function deleteAsset(id: string): Promise<{ message: string; summary: Oth
 
 export function getGoldRate(carat: number, force = false): Promise<GoldRateInfo> {
   return http.get<GoldRateInfo>(`/api/assets/gold-rate?carat=${encodeURIComponent(carat)}${force ? "&force=true" : ""}`);
+}
+
+// --- ULIP policies and underlying funds ---
+export function getUlipSummary(): Promise<UlipSummaryResponse> {
+  return http.get<UlipSummaryResponse>("/api/ulip");
+}
+
+export function saveUlipPolicy(
+  payload: unknown,
+  id?: string,
+): Promise<{ policy: unknown; created?: boolean; summary: UlipSummaryResponse }> {
+  return id
+    ? http.put(`/api/ulip/policies/${id}`, payload)
+    : http.post("/api/ulip/policies", payload);
+}
+
+export function deleteUlipPolicy(
+  id: string,
+): Promise<{ message: string; summary: UlipSummaryResponse }> {
+  return http.delete(`/api/ulip/policies/${id}`);
+}
+
+export function saveUlipFund(
+  policyId: string,
+  payload: unknown,
+  fundId?: string,
+): Promise<{ fund: unknown; policy: unknown; created?: boolean; summary: UlipSummaryResponse }> {
+  return fundId
+    ? http.put(`/api/ulip/policies/${policyId}/funds/${fundId}`, payload)
+    : http.post(`/api/ulip/policies/${policyId}/funds`, payload);
+}
+
+export function deleteUlipFund(
+  policyId: string,
+  fundId: string,
+): Promise<{ message: string; policy: unknown; summary: UlipSummaryResponse }> {
+  return http.delete(`/api/ulip/policies/${policyId}/funds/${fundId}`);
+}
+
+export function refreshUlipNav(policyId?: string): Promise<UlipRefreshResponse> {
+  return http.post<UlipRefreshResponse>(
+    policyId ? `/api/ulip/policies/${policyId}/refresh-nav` : "/api/ulip/refresh-nav",
+  );
+}
+
+export function loadUlipSampleData(): Promise<{
+  created: boolean;
+  message: string;
+  summary: UlipSummaryResponse;
+}> {
+  return http.post("/api/ulip/sample-data");
 }
 
 // --- Insurance ---

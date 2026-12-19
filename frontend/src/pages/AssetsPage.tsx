@@ -13,12 +13,14 @@ import {
   getAssets,
   getGoldRate,
   getInsurance,
+  getUlipSummary,
   saveAsset,
   saveInsurance,
 } from "../api";
-import type { GoldRateInfo, InsurancePolicy, InsuranceSummary, OtherAssetRecord, OtherAssetSummary } from "../types";
+import type { GoldRateInfo, InsurancePolicy, InsuranceSummary, OtherAssetRecord, OtherAssetSummary, UlipSummaryResponse } from "../types";
 import { EmptyState, ErrorBanner, Loading, Notice, SectionHeader } from "../components/ui";
 import { FormField, FormGrid, MetricGrid, MetricTile } from "../components/forms";
+import UlipManager from "../components/UlipManager";
 
 const ASSET_TABS: { value: string; label: string }[] = [
   { value: "fd", label: "Post Office FD" },
@@ -262,6 +264,8 @@ function analyticsSummary(asset: OtherAssetRecord): string {
 export default function AssetsPage() {
   const [data, setData] = useState<OtherAssetSummary | null>(null);
   const [insurance, setInsurance] = useState<InsuranceSummary | null>(null);
+  const [ulip, setUlip] = useState<UlipSummaryResponse | null>(null);
+  const [ulipOpenSignal, setUlipOpenSignal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -281,9 +285,14 @@ export default function AssetsPage() {
     setLoading(true);
     setError(null);
     try {
-      const [assetsResult, insuranceResult] = await Promise.all([getAssets(), getInsurance()]);
+      const [assetsResult, insuranceResult, ulipResult] = await Promise.all([
+        getAssets(),
+        getInsurance(),
+        getUlipSummary(),
+      ]);
       setData(assetsResult);
       setInsurance(insuranceResult);
+      setUlip(ulipResult);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not load assets.");
     } finally {
@@ -515,7 +524,9 @@ export default function AssetsPage() {
 
   const typeTotals = data?.totals || {};
   const insuranceInvestmentValue = insurance?.totals.total_current_value || 0;
-  const totalOtherAssets = (typeTotals.total_current_value || 0) + insuranceInvestmentValue;
+  const trackedUlipValue = ulip?.summary.total_current_value || 0;
+  const ulipTotalValue = trackedUlipValue + (typeTotals.ulip || 0);
+  const totalOtherAssets = (typeTotals.total_current_value || 0) + insuranceInvestmentValue + trackedUlipValue;
   const filtered = (data?.assets || []).filter((asset) =>
     activeType === "commercial_investment"
       ? ["commercial_investment", "hospital_investment"].includes(asset.asset_type)
@@ -526,6 +537,7 @@ export default function AssetsPage() {
   const lifePolicies = (insurance?.policies || []).filter((policy) => !HEALTH_POLICY_TYPES.has(policy.policy_type));
   const isHealthTab = activeType === "health_insurance";
   const isLifeTab = activeType === "life_insurance";
+  const isUlipTab = activeType === "ulip";
   const isHealthForm = HEALTH_POLICY_TYPES.has(insuranceForm.policy_type);
   const isProtectionLifeForm = PROTECTION_POLICY_TYPES.has(insuranceForm.policy_type);
   const availableInsuranceTypes = INSURANCE_TYPES.filter((item) =>
@@ -554,10 +566,14 @@ export default function AssetsPage() {
             onClick={() => {
               if (isHealthTab) startNewInsurance("health");
               else if (isLifeTab) startNewInsurance("life");
-              else startNew(activeType);
+              else if (isUlipTab) {
+                setShowForm(false);
+                setEditId(null);
+                setUlipOpenSignal((current) => current + 1);
+              } else startNew(activeType);
             }}
           >
-            <Plus size={16} /> Add {isHealthTab ? "health insurance" : isLifeTab ? "life insurance" : ASSET_TABS.find((tab) => tab.value === activeType)?.label.toLowerCase()}
+            <Plus size={16} /> Add {isHealthTab ? "health insurance" : isLifeTab ? "life insurance" : isUlipTab ? "ULIP policy" : ASSET_TABS.find((tab) => tab.value === activeType)?.label.toLowerCase()}
           </button>
         </div>
       </section>
@@ -572,13 +588,17 @@ export default function AssetsPage() {
             <MetricTile
               label="Total other assets"
               value={formatCurrency(totalOtherAssets)}
-              hint={`Includes insurance investment value of ${formatCurrency(insuranceInvestmentValue)}`}
+              hint={`Includes tracked ULIPs of ${formatCurrency(trackedUlipValue)} and insurance investment value of ${formatCurrency(insuranceInvestmentValue)}`}
               tone="blue"
             />
             <MetricTile label="Post Office FD" value={formatCurrency(typeTotals.fd)} />
             <MetricTile label="Online Platform FD" value={formatCurrency(typeTotals.online_fd)} hint="Wint Wealth, Grip Invest, Jiraaf, etc." />
             <MetricTile label="Provident funds" value={formatCurrency(typeTotals.provident_fund)} />
-            <MetricTile label="ULIPs" value={formatCurrency(typeTotals.ulip)} />
+            <MetricTile
+              label="ULIPs"
+              value={formatCurrency(ulipTotalValue)}
+              hint={`${ulip?.summary.policy_count || 0} policy(ies), ${ulip?.summary.fund_count || 0} fund(s)`}
+            />
             <MetricTile label="FD & Other Bank Savings" value={formatCurrency(typeTotals.savings)} />
             <MetricTile label="Gold" value={formatCurrency(typeTotals.gold)} />
             <MetricTile label="Unlisted shares" value={formatCurrency(typeTotals.unlisted_shares)} />
@@ -602,25 +622,36 @@ export default function AssetsPage() {
                 <button
                   key={tab.value}
                   className={`tab-button ${activeType === tab.value ? "active" : ""}`}
-                  onClick={() => { setActiveType(tab.value); setShowInsuranceForm(false); }}
+                  onClick={() => {
+                    setActiveType(tab.value);
+                    setShowInsuranceForm(false);
+                    setShowForm(false);
+                    setEditId(null);
+                  }}
                 >
                   {tab.label}
                 </button>
               ))}
               <button
                 className={`tab-button ${isHealthTab ? "active" : ""}`}
-                onClick={() => { setActiveType("health_insurance"); setShowForm(false); }}
+                onClick={() => { setActiveType("health_insurance"); setShowForm(false); setShowInsuranceForm(false); }}
               >
                 Health insurance
               </button>
               <button
                 className={`tab-button ${isLifeTab ? "active" : ""}`}
-                onClick={() => { setActiveType("life_insurance"); setShowForm(false); }}
+                onClick={() => { setActiveType("life_insurance"); setShowForm(false); setShowInsuranceForm(false); }}
               >
                 Life insurance
               </button>
             </div>
-            {isHealthTab ? (
+            {isUlipTab ? (
+              <UlipManager
+                summary={ulip}
+                onSummaryChange={setUlip}
+                openNewPolicySignal={ulipOpenSignal}
+              />
+            ) : isHealthTab ? (
               <div className="table-wrap">
                 <table>
                   <thead>
@@ -742,7 +773,7 @@ export default function AssetsPage() {
             )}
           </section>
 
-          {showForm ? (
+          {showForm && !isUlipTab ? (
             <section className="panel">
               <SectionHeader
                 title={editId ? "Edit asset" : `Add ${ASSET_TABS.find((tab) => tab.value === form.asset_type)?.label.toLowerCase()}`}

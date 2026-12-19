@@ -184,6 +184,13 @@ class Settings:
     long_term_mf_cache_seconds: int = _int("LONG_TERM_MF_CACHE_SECONDS", 21600)
     long_term_mf_count: int = _int("LONG_TERM_MF_COUNT", 10)
     long_term_mf_max_workers: int = _int("LONG_TERM_MF_MAX_WORKERS", 4)
+    long_term_industries_path: Path = _path(
+        "LONG_TERM_INDUSTRIES_PATH", BACKEND_DIR / "app" / "defaults" / "long_term_industries.json"
+    )
+    long_term_industry_cache_seconds: int = _int("LONG_TERM_INDUSTRY_CACHE_SECONDS", 21600)
+    long_term_industry_top_companies: int = _int("LONG_TERM_INDUSTRY_TOP_COMPANIES", 10)
+    long_term_industry_max_workers: int = _int("LONG_TERM_INDUSTRY_MAX_WORKERS", 6)
+    long_term_industry_timeout_seconds: int = _int("LONG_TERM_INDUSTRY_TIMEOUT_SECONDS", 60)
     long_term_large_cap_crore: float = _float("LONG_TERM_LARGE_CAP_CRORE", 80000)
     long_term_mid_cap_crore: float = _float("LONG_TERM_MID_CAP_CRORE", 20000)
     long_term_small_cap_crore: float = _float("LONG_TERM_SMALL_CAP_CRORE", 2000)
@@ -202,6 +209,12 @@ class Settings:
     gold_rate_24k_default_inr: float = _float("GOLD_RATE_24K_DEFAULT_INR", 12000.0)
     gold_rate_cache_seconds: int = _int("GOLD_RATE_CACHE_SECONDS", 21600)
     emergency_fund_months_min: float = _float("EMERGENCY_FUND_MONTHS_MIN", 6.0)
+
+    # ULIP NAV refresh: optional exact-match provider feed. When unset, NAVs are
+    # entered/updated manually and flagged for verification.
+    ulip_nav_data_url: str = os.getenv("ULIP_NAV_DATA_URL", "").strip()
+    ulip_nav_data_token: str = os.getenv("ULIP_NAV_DATA_TOKEN", "").strip()
+    ulip_nav_timeout_seconds: float = _float("ULIP_NAV_TIMEOUT_SECONDS", 12.0)
 
     # Mutual-fund data (MFAPI/AMFI NAV history) and screening thresholds.
     mf_cache_seconds: int = _int("MF_CACHE_SECONDS", 43200)

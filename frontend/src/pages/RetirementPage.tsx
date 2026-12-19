@@ -414,7 +414,7 @@ export default function RetirementPage() {
                 </FormField>
                 <FormField label="Current monthly expenses *"><input type="number" value={form.monthly_expenses} onChange={(e) => setField("monthly_expenses", e.target.value)} /></FormField>
                 <FormField label="Expected monthly retirement expenses" hint="Leave as needed; defaults to current expenses if omitted."><input type="number" value={form.retirement_monthly_expenses} onChange={(e) => setField("retirement_monthly_expenses", e.target.value)} /></FormField>
-                <FormField label="Additional retirement savings" hint="Excludes EPF/PPF/VPF and pension balances already recorded in the modules."><input type="number" value={form.current_retirement_savings} onChange={(e) => setField("current_retirement_savings", e.target.value)} /></FormField>
+                <FormField label="Additional retirement savings" hint="Excludes EPF/PPF/VPF, pension balances and tracked ULIP values already recorded in the modules."><input type="number" value={form.current_retirement_savings} onChange={(e) => setField("current_retirement_savings", e.target.value)} /></FormField>
                 <FormField label="Additional monthly retirement investment" hint="Excludes PF/pension contributions already recorded."><input type="number" value={form.monthly_retirement_contribution} onChange={(e) => setField("monthly_retirement_contribution", e.target.value)} /></FormField>
                 <FormField label="Life expectancy for planning"><input type="number" value={form.life_expectancy} onChange={(e) => setField("life_expectancy", e.target.value)} /></FormField>
                 <FormField label="Number of children" hint="Adds child detail rows below for ages, dependent status and education / travel / marriage goals."><input type="number" min="0" max="20" value={form.children.length} onChange={(e) => setChildrenCount(e.target.value)} /></FormField>
@@ -497,6 +497,7 @@ export default function RetirementPage() {
               <MetricGrid>
                 <MetricTile label="EPF/PPF/VPF balance" value={formatCurrency(Number(data.module_inputs.pf_balance || 0))} />
                 <MetricTile label="Pension balance" value={formatCurrency(Number(data.module_inputs.pension_balance || 0))} />
+                <MetricTile label="ULIP current value" value={formatCurrency(Number(data.module_inputs.ulip_value || 0))} hint="Included in current retirement savings" tone="blue" />
                 <MetricTile label="PF monthly contribution" value={formatCurrency(Number(data.module_inputs.pf_monthly || 0))} />
                 <MetricTile label="Pension monthly contribution" value={formatCurrency(Number(data.module_inputs.pension_monthly || 0))} />
                 <MetricTile label="Guaranteed monthly pension" value={formatCurrency(Number(data.module_inputs.pension_income_guaranteed || 0))} tone="green" />

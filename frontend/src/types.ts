@@ -736,6 +736,83 @@ export interface LongTermMutualFundScreen {
   disclaimer: string;
 }
 
+export interface LongTermIndustryCompany {
+  rank: number;
+  symbol: string;
+  exchange: string;
+  company_name: string;
+  market_cap_crore: number | null;
+  cap_classification: string | null;
+  current_price: number | null;
+  sector: string | null;
+  industry: string | null;
+  business_overview: string;
+  revenue_growth: number | null;
+  ebitda_growth: number | null;
+  roe: number | null;
+  roce: number | null;
+  debt_to_equity: number | null;
+  profitability_financial_strength: string;
+  competitive_advantage: string;
+  future_growth_opportunities: string;
+  key_business_risks: string[];
+  long_term_outlook: "Positive" | "Neutral" | "Negative" | string;
+  outlook_note: string;
+  fundamental_score: number | null;
+  data_coverage_pct: number;
+  valuation_status: string | null;
+  risk_level: string | null;
+  period: string | null;
+  source: string | null;
+  fundamentals_source: string | null;
+  quote_source: string | null;
+  quote_as_of: string | null;
+  fundamentals_data_type: string | null;
+  quote_data_type: string | null;
+  data_quality?: { status: string; issues?: string[] } | null;
+  eligible?: boolean;
+  issues?: string[];
+}
+
+export interface LongTermIndustry {
+  id: string;
+  rank: number;
+  name: string;
+  short_name: string;
+  description: string;
+  outlook: string;
+  evaluation_factors: Record<string, number>;
+  selection_score: number;
+  policy_drivers: string[];
+  growth_drivers: string[];
+  risks: string[];
+  ai_rationale?: string | null;
+  analysis_provider: string;
+  companies: LongTermIndustryCompany[];
+  company_count: number;
+}
+
+export interface LongTermIndustryOutlook {
+  generated_at: string;
+  as_of: string;
+  last_updated_date: string;
+  industry_count: number;
+  company_count: number;
+  industries: LongTermIndustry[];
+  methodology: string;
+  analysis_disclosure: string;
+  data_status: {
+    financial_provider?: string;
+    market_provider?: string;
+    verified_companies?: number;
+    unavailable_or_partial_companies?: number;
+    timed_out?: boolean;
+    timeout_seconds?: number;
+    notes: string[];
+  };
+  disclaimer: string;
+}
+
 export interface MutualFundReturns {
   "1y": number | null;
   "3y": number | null;
@@ -929,6 +1006,113 @@ export interface OtherAssetSummary {
   by_type: { asset_type: string; label: string; current_value: number }[];
   notes: string[];
   as_of: string;
+}
+
+export interface UlipFund {
+  id: string;
+  policy_id: string;
+  fund_name: string;
+  fund_code: string | null;
+  scheme_identifier: string | null;
+  nav: number | null;
+  nav_date: string | null;
+  units: number;
+  investment_amount: number | null;
+  current_fund_value: number | null;
+  allocation_pct: number;
+  data_source: string;
+  nav_status: string;
+  nav_last_updated_at: string | null;
+  verification_required: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface UlipPolicy {
+  id: string;
+  provider: string;
+  policy_name: string;
+  policy_number_masked: string | null;
+  start_date: string | null;
+  maturity_date: string | null;
+  premium_amount: number | null;
+  premium_frequency: string;
+  total_invested_amount: number | null;
+  policy_status: "Active" | "Matured" | "Surrendered" | string;
+  data_source: string;
+  notes: string | null;
+  fund_count: number;
+  total_units: number;
+  fund_invested_amount: number;
+  total_current_value: number;
+  unrealized_gain: number | null;
+  unrealized_gain_pct: number | null;
+  last_nav_date: string | null;
+  last_nav_updated_at: string | null;
+  verification_required_count: number;
+  allocation_by_fund: { fund_id: string; fund_name: string; value: number; weight_pct: number }[];
+  funds: UlipFund[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface UlipConsolidatedFund {
+  fund_name: string;
+  fund_code: string | null;
+  scheme_identifier: string | null;
+  total_units: number;
+  investment_amount: number | null;
+  current_value: number;
+  weight_pct: number;
+  nav: number | null;
+  nav_date: string | null;
+  data_source: string | null;
+  nav_status: string | null;
+  verification_required: boolean;
+  policy_count: number;
+  fund_count: number;
+  last_nav_updated_at: string | null;
+}
+
+export interface UlipSummaryResponse {
+  as_of: string;
+  summary: {
+    policy_count: number;
+    provider_count: number;
+    fund_count: number;
+    active_policy_count: number;
+    total_current_value: number;
+    total_invested_amount: number | null;
+    total_unrealized_gain: number | null;
+    total_units: number;
+    last_nav_date: string | null;
+    last_nav_updated_at: string | null;
+    verification_required_count: number;
+    sample_policy_count: number;
+  };
+  nav_provider: { configured: boolean; source: string | null; note: string };
+  policies: UlipPolicy[];
+  consolidated_by_fund: UlipConsolidatedFund[];
+  notes: string[];
+}
+
+export interface UlipRefreshResponse {
+  results: {
+    fund_id: string;
+    policy_id: string;
+    fund_name: string;
+    fund_code: string | null;
+    status: string;
+    matched_by: string | null;
+    nav_applied: number | null;
+    nav_date: string | null;
+    nav_preserved: number | null;
+    message: string;
+  }[];
+  refreshed_count: number;
+  failed_count: number;
+  message: string;
+  summary: UlipSummaryResponse;
 }
 
 export interface LoanRecord {
@@ -1260,6 +1444,7 @@ export interface WealthHealth {
   mutual_funds: MutualFundSummaryResponse;
   assets: OtherAssetSummary;
   insurance?: InsuranceSummary;
+  ulip?: UlipSummaryResponse;
   properties: PropertySummary;
   loans: LoanSummaryResponse;
   pensions: PensionScheme[];

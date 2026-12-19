@@ -27,6 +27,7 @@ from .symbol_mapping import apply_equity_mappings_to_holdings, get_equity_mappin
 from .properties import property_summary
 from .retirement import _age_guidance, build_retirement_plan, get_retirement_profile
 from .risk import assess
+from .ulip import ulip_summary
 
 ASSET_GROUPS = {
     "Conservative": {"equity": 25, "debt": 30, "retirement": 25, "liquid": 10, "real_estate": 5, "other": 5},
@@ -844,6 +845,7 @@ def build_financial_health(conn, user_id: str) -> dict:
     mf = portfolio_summary(conn, user_id, risk_3)
     assets = asset_summary(conn, user_id)
     insurance = insurance_summary(conn, user_id)
+    ulip = ulip_summary(conn, user_id)
     properties = property_summary(conn, user_id)
     retirement_result = build_retirement_plan(conn, user_id)
     retirement_profile = retirement_result.get("profile")
@@ -855,7 +857,11 @@ def build_financial_health(conn, user_id: str) -> dict:
     savings_value = asset_totals.get("savings", 0.0)
     fd_value = round(asset_totals.get("fd", 0.0) + asset_totals.get("online_fd", 0.0), 2)
     pf_value = asset_totals.get("provident_fund", 0.0)
-    ulip_value = asset_totals.get("ulip", 0.0)
+    legacy_ulip_value = round(asset_totals.get("ulip", 0.0), 2)
+    structured_ulip_value = round(
+        ulip["summary"].get("total_current_value", 0.0) or 0.0, 2
+    )
+    ulip_value = round(legacy_ulip_value + structured_ulip_value, 2)
     raw_legacy_real_estate = round(asset_totals.get("real_estate", 0.0), 2)
     property_value = properties["totals"].get("attributable_current_value", 0.0)
     # Properties is the authoritative real-estate module. When it has records,
@@ -925,8 +931,8 @@ def build_financial_health(conn, user_id: str) -> dict:
 
     total_assets = round(
         equity_value + (mf["summary"].get("current_value") or 0.0)
-        + assets_without_real_estate + pension_value + insurance_investment_value
-        + real_estate_value,
+        + assets_without_real_estate + structured_ulip_value + pension_value
+        + insurance_investment_value + real_estate_value,
         2,
     )
     financial_assets = round(max(0.0, total_assets - real_estate_value), 2)
@@ -1318,6 +1324,7 @@ def build_financial_health(conn, user_id: str) -> dict:
         "mutual_funds": mf,
         "assets": assets,
         "insurance": insurance,
+        "ulip": ulip,
         "properties": properties,
         "loans": loans,
         "pensions": pensions,

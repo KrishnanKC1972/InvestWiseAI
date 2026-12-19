@@ -49,6 +49,7 @@ from .routers import (  # noqa: E402
     retirement,
     schemes,
     system,
+    ulip,
     wealth,
 )
 
@@ -204,6 +205,7 @@ app.include_router(schemes.router)
 app.include_router(dashboard.router)
 app.include_router(chat.router)
 app.include_router(system.router)
+app.include_router(ulip.router)
 app.include_router(long_term.router)
 app.include_router(mutual_funds.router)
 app.include_router(assets.router)

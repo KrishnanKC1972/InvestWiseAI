@@ -227,6 +227,48 @@ CREATE TABLE IF NOT EXISTS other_assets (
     updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS ulip_policies (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    provider TEXT NOT NULL,
+    policy_name TEXT NOT NULL,
+    policy_number_masked TEXT,
+    policy_number_hash TEXT,
+    start_date TEXT,
+    maturity_date TEXT,
+    premium_amount REAL,
+    premium_frequency TEXT NOT NULL DEFAULT 'annual',
+    total_invested_amount REAL,
+    policy_status TEXT NOT NULL DEFAULT 'Active',
+    data_source TEXT NOT NULL DEFAULT 'manual',
+    notes TEXT,
+    legacy_asset_id TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ulip_funds (
+    id TEXT PRIMARY KEY,
+    policy_id TEXT NOT NULL REFERENCES ulip_policies(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    fund_name TEXT NOT NULL,
+    fund_code TEXT,
+    scheme_identifier TEXT,
+    nav REAL,
+    nav_date TEXT,
+    units REAL NOT NULL DEFAULT 0,
+    investment_amount REAL,
+    current_fund_value REAL,
+    allocation_pct REAL,
+    data_source TEXT NOT NULL DEFAULT 'manual',
+    nav_status TEXT NOT NULL DEFAULT 'manual',
+    nav_last_updated_at TEXT,
+    verification_required INTEGER NOT NULL DEFAULT 0,
+    legacy_asset_id TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS loans (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -428,6 +470,9 @@ CREATE INDEX IF NOT EXISTS idx_symbol_mappings_user ON symbol_mappings(user_id, 
 CREATE INDEX IF NOT EXISTS idx_profile_assessments_user ON profile_assessments(user_id, version);
 CREATE INDEX IF NOT EXISTS idx_mf_user ON mutual_funds(user_id);
 CREATE INDEX IF NOT EXISTS idx_assets_user_type ON other_assets(user_id, asset_type);
+CREATE INDEX IF NOT EXISTS idx_ulip_policies_user ON ulip_policies(user_id);
+CREATE INDEX IF NOT EXISTS idx_ulip_funds_policy ON ulip_funds(policy_id);
+CREATE INDEX IF NOT EXISTS idx_ulip_funds_user ON ulip_funds(user_id);
 CREATE INDEX IF NOT EXISTS idx_insurance_user ON insurance_policies(user_id, policy_type);
 CREATE INDEX IF NOT EXISTS idx_loans_user ON loans(user_id);
 CREATE INDEX IF NOT EXISTS idx_pension_user ON pension_schemes(user_id);
@@ -642,6 +687,104 @@ def _migrate_other_assets(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
+def _legacy_number(details: dict, *keys: str) -> float | None:
+    for key in keys:
+        value = details.get(key)
+        if value in (None, ""):
+            continue
+        try:
+            return float(str(value).replace(",", "").strip())
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
+def _migrate_legacy_ulips(conn: sqlite3.Connection) -> None:
+    rows = conn.execute(
+        "SELECT * FROM other_assets WHERE asset_type='ulip' ORDER BY created_at"
+    ).fetchall()
+    if not rows:
+        return
+    now = datetime.now(timezone.utc).isoformat()
+    migrated = False
+    for row in rows:
+        existing = conn.execute(
+            "SELECT id FROM ulip_policies WHERE user_id=? AND legacy_asset_id=?",
+            (row["user_id"], row["id"]),
+        ).fetchone()
+        if existing:
+            conn.execute("DELETE FROM other_assets WHERE id=?", (row["id"],))
+            migrated = True
+            continue
+        try:
+            details = json.loads(row["details_json"] or "{}")
+        except (TypeError, json.JSONDecodeError):
+            details = {}
+        if not isinstance(details, dict):
+            details = {}
+        current_value = row["current_value"]
+        if current_value is None:
+            current_value = _legacy_number(details, "fund_value", "current_fund_value", "surrender_value")
+        units = _legacy_number(details, "units")
+        nav = _legacy_number(details, "nav")
+        if units is None or units < 0:
+            units = 0.0
+        if units == 0 and current_value is not None and current_value > 0:
+            if nav is not None and nav > 0:
+                units = round(current_value / nav, 4)
+            else:
+                units = 1.0
+                nav = current_value
+        elif nav is None and current_value is not None and units > 0:
+            nav = round(current_value / units, 4)
+        nav_date = details.get("nav_date") or details.get("rate_date") or details.get("valuation_date")
+        invested = row["invested_amount"]
+        if invested is None:
+            invested = _legacy_number(details, "premiums_paid", "invested_amount")
+        policy_id = str(uuid.uuid4())
+        fund_id = str(uuid.uuid4())
+        conn.execute(
+            """INSERT INTO ulip_policies
+               (id,user_id,provider,policy_name,policy_number_masked,policy_number_hash,
+                start_date,maturity_date,premium_amount,premium_frequency,total_invested_amount,
+                policy_status,data_source,notes,legacy_asset_id,created_at,updated_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                policy_id, row["user_id"],
+                (row["institution"] or details.get("provider") or "Legacy ULIP provider").strip(),
+                row["name"], row["identifier_masked"], row["identifier_hash"],
+                details.get("commencement_date") or details.get("start_date"),
+                details.get("maturity_date") or details.get("maturity_date"),
+                _legacy_number(details, "premium_amount"),
+                str(details.get("premium_frequency") or "annual").lower(),
+                invested, "Active", "migrated_legacy_asset",
+                "Migrated from the legacy Other Assets ULIP record; review policy and fund details.",
+                row["id"], row["created_at"] or now, row["updated_at"] or now,
+            ),
+        )
+        conn.execute(
+            """INSERT INTO ulip_funds
+               (id,policy_id,user_id,fund_name,fund_code,scheme_identifier,nav,nav_date,units,
+                investment_amount,current_fund_value,allocation_pct,data_source,nav_status,
+                nav_last_updated_at,verification_required,legacy_asset_id,created_at,updated_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                fund_id, policy_id, row["user_id"],
+                details.get("fund_name") or "Legacy ULIP fund",
+                details.get("fund_code"), details.get("scheme_identifier"),
+                nav, nav_date, units, invested,
+                round(units * nav, 2) if nav is not None and units else current_value,
+                100.0 if current_value else 0.0, "migrated_legacy_asset", "manual",
+                row["updated_at"] or now, 1 if nav is None else 0, row["id"],
+                row["created_at"] or now, row["updated_at"] or now,
+            ),
+        )
+        conn.execute("DELETE FROM other_assets WHERE id=?", (row["id"],))
+        migrated = True
+    if migrated:
+        conn.commit()
+
+
 def _migrate_legacy_properties(conn: sqlite3.Connection) -> None:
     rows = conn.execute(
         "SELECT * FROM other_assets WHERE asset_type='real_estate'"
@@ -747,4 +890,5 @@ def init_db() -> None:
         _migrate_property_valuations(conn)
         _seed_brokers(conn)
         _migrate_other_assets(conn)
+        _migrate_legacy_ulips(conn)
         _migrate_legacy_properties(conn)

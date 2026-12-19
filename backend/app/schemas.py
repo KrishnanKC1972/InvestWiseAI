@@ -327,3 +327,26 @@ class PensionSchemeInput(BaseModel):
     annuity_options: str | None = None
     expected_lumpsum: float | None = Field(default=None, ge=0)
     notes: str | None = None
+
+
+class UlipPolicyInput(BaseModel):
+    provider: str = Field(min_length=2, max_length=200)
+    policy_name: str = Field(min_length=2, max_length=200)
+    policy_number: str | None = Field(default=None, max_length=120)
+    start_date: str | None = None
+    maturity_date: str | None = None
+    premium_amount: float | None = Field(default=None, ge=0)
+    premium_frequency: Literal["monthly", "quarterly", "half-yearly", "annual", "single"] = "annual"
+    total_invested_amount: float | None = Field(default=None, ge=0)
+    policy_status: Literal["Active", "Matured", "Surrendered"] = "Active"
+    notes: str | None = Field(default=None, max_length=1000)
+
+
+class UlipFundInput(BaseModel):
+    fund_name: str = Field(min_length=2, max_length=200)
+    fund_code: str | None = Field(default=None, max_length=80)
+    scheme_identifier: str | None = Field(default=None, max_length=200)
+    nav: float | None = Field(default=None, ge=0)
+    nav_date: str | None = None
+    units: float = Field(ge=0)
+    investment_amount: float | None = Field(default=None, ge=0)

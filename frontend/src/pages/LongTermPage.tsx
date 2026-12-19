@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowDownWideNarrow,
+  ArrowRight,
   ArrowUpWideNarrow,
   RefreshCw,
   Scale,
@@ -13,12 +14,20 @@ import {
   formatCurrency,
   formatDateTime,
   formatNumber,
+  getLongTermIndustryOutlook,
   getLongTermMutualFunds,
   getLongTermScreen,
+  refreshLongTermIndustryOutlook,
   refreshLongTermMutualFunds,
   refreshLongTermScreen,
 } from "../api";
-import type { LongTermCategory, LongTermMutualFundScreen, LongTermScreen, LongTermStock } from "../types";
+import type {
+  LongTermCategory,
+  LongTermIndustryOutlook,
+  LongTermMutualFundScreen,
+  LongTermScreen,
+  LongTermStock,
+} from "../types";
 import {
   EmptyState,
   ErrorBanner,
@@ -70,6 +79,28 @@ function growth(value: number | null, digits = 1): string {
   return value === null || Number.isNaN(value) ? "—" : `${value > 0 ? "+" : ""}${value.toFixed(digits)}%`;
 }
 
+function capLabel(value: string | null): string {
+  if (!value) return "—";
+  const lower = value.toLowerCase();
+  return lower === "large" ? "Large Cap" : lower === "mid" ? "Mid Cap" : lower === "small" ? "Small Cap" : value;
+}
+
+function outlookTone(value: string): string {
+  if (value === "Positive") return "green";
+  if (value === "Negative") return "red";
+  return "amber";
+}
+
+function matchesMarketCap(crore: number | null, filter: string): boolean {
+  if (filter === "all") return true;
+  if (crore === null || Number.isNaN(crore)) return false;
+  if (filter === "above_100k") return crore >= 100000;
+  if (filter === "20k_100k") return crore >= 20000 && crore < 100000;
+  if (filter === "2k_20k") return crore >= 2000 && crore < 20000;
+  if (filter === "below_2k") return crore < 2000;
+  return true;
+}
+
 function ViewPill({ value }: { value: string }) {
   const tone =
     value === "Strong Buy" ? "green" : value === "Buy" ? "blue" : value === "Hold" ? "amber" : "red";
@@ -92,6 +123,15 @@ export default function LongTermPage() {
   const [mfLoading, setMfLoading] = useState(true);
   const [mfRefreshing, setMfRefreshing] = useState(false);
   const [mfError, setMfError] = useState<string | null>(null);
+  const [industryData, setIndustryData] = useState<LongTermIndustryOutlook | null>(null);
+  const [industryLoading, setIndustryLoading] = useState(true);
+  const [industryRefreshing, setIndustryRefreshing] = useState(false);
+  const [industryError, setIndustryError] = useState<string | null>(null);
+  const [expandedIndustry, setExpandedIndustry] = useState<string | null>(null);
+  const [industryFilter, setIndustryFilter] = useState("all");
+  const [industryCapFilter, setIndustryCapFilter] = useState("all");
+  const [industryOutlookFilter, setIndustryOutlookFilter] = useState("all");
+  const [industryMarketCapFilter, setIndustryMarketCapFilter] = useState("all");
   const [activeTab, setActiveTab] = useState<LongTermCategory>("large");
   const [sortKey, setSortKey] = useState<SortKey>("score");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
@@ -134,9 +174,26 @@ export default function LongTermPage() {
     }
   }
 
+  async function loadIndustryOutlook(force = false) {
+    if (force) setIndustryRefreshing(true);
+    else setIndustryLoading(true);
+    setIndustryError(null);
+    try {
+      const result = force ? await refreshLongTermIndustryOutlook() : await getLongTermIndustryOutlook();
+      setIndustryData(result);
+      setExpandedIndustry((current) => current ?? result.industries?.[0]?.id ?? null);
+    } catch (err) {
+      setIndustryError(err instanceof ApiError ? err.message : "Could not load the industry outlook.");
+    } finally {
+      setIndustryLoading(false);
+      setIndustryRefreshing(false);
+    }
+  }
+
   useEffect(() => {
     void load();
     void loadMutualFunds();
+    void loadIndustryOutlook();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -173,6 +230,19 @@ export default function LongTermPage() {
 
   const detail = activeList.find((stock) => stock.symbol === detailSymbol) || null;
   const compareStocks = activeList.filter((stock) => compare.includes(stock.symbol));
+  const visibleIndustries = (industryData?.industries || []).filter(
+    (industry) => industryFilter === "all" || industry.id === industryFilter,
+  );
+  const industryCompanies = (industryId: string) => {
+    const industry = industryData?.industries.find((item) => item.id === industryId);
+    if (!industry) return [];
+    return industry.companies.filter((company) => {
+      if (industryCapFilter !== "all" && (company.cap_classification || "").toLowerCase() !== industryCapFilter) return false;
+      if (industryOutlookFilter !== "all" && company.long_term_outlook !== industryOutlookFilter) return false;
+      if (!matchesMarketCap(company.market_cap_crore, industryMarketCapFilter)) return false;
+      return true;
+    });
+  };
 
   function changeTab(tab: LongTermCategory) {
     setActiveTab(tab);
@@ -211,11 +281,11 @@ export default function LongTermPage() {
         </div>
         <button
           className="button secondary"
-          onClick={() => { void load(true); void loadMutualFunds(true); }}
-          disabled={refreshing || loading || mfRefreshing || mfLoading}
+          onClick={() => { void load(true); void loadMutualFunds(true); void loadIndustryOutlook(true); }}
+          disabled={refreshing || loading || mfRefreshing || mfLoading || industryRefreshing || industryLoading}
         >
-          <RefreshCw size={16} className={(refreshing || mfRefreshing) ? "spin" : ""} />
-          {(refreshing || mfRefreshing) ? "Refreshing…" : "Refresh recommendations"}
+          <RefreshCw size={16} className={(refreshing || mfRefreshing || industryRefreshing) ? "spin" : ""} />
+          {(refreshing || mfRefreshing || industryRefreshing) ? "Refreshing…" : "Refresh recommendations"}
         </button>
       </section>
 
@@ -515,6 +585,183 @@ export default function LongTermPage() {
                   {mfData.data_status.notes.map((note) => <li key={note}>{note}</li>)}
                 </ul>
                 <p className="tiny">{mfData.disclaimer}</p>
+              </>
+            ) : null}
+          </section>
+
+          <section className="panel" id="industry-outlook">
+            <SectionHeader
+              title="Long-Term Industry Outlook & Top Companies"
+              subtitle="Six strategic Indian-market themes evaluated on policy, demand, technology, infrastructure and global opportunity, with the top listed companies ranked inside each theme."
+              action={
+                <div className="row-gap">
+                  <span className="badge tone-blue">
+                    {industryData?.industry_count ?? 6} industries · {industryData?.company_count ?? 60} companies
+                  </span>
+                  <button
+                    className="button secondary small"
+                    type="button"
+                    onClick={() => void loadIndustryOutlook(true)}
+                    disabled={industryRefreshing || industryLoading}
+                  >
+                    <RefreshCw size={14} className={industryRefreshing ? "spin" : ""} />
+                    {industryRefreshing ? "Refreshing…" : "Refresh industry outlook"}
+                  </button>
+                </div>
+              }
+            />
+            {industryLoading ? <Loading label="Evaluating industries and scoring leading companies…" /> : null}
+            <ErrorBanner message={industryError} />
+            {industryData && !industryLoading ? (
+              <>
+                <Notice tone="info">
+                  Last updated {formatDateTime(industryData.generated_at)} · Financial data: provider-sourced with source/period labels.
+                  Business overviews, competitive advantages, opportunities, risks and long-term outlook are AI/rule-based thematic views,
+                  not company guidance or investment advice.
+                </Notice>
+                <div className="filter-bar lt-filter-bar">
+                  <select
+                    value={industryFilter}
+                    onChange={(event) => {
+                      setIndustryFilter(event.target.value);
+                      if (event.target.value !== "all") setExpandedIndustry(event.target.value);
+                    }}
+                  >
+                    <option value="all">All industries</option>
+                    {industryData.industries.map((industry) => (
+                      <option key={industry.id} value={industry.id}>{industry.name}</option>
+                    ))}
+                  </select>
+                  <select value={industryCapFilter} onChange={(event) => setIndustryCapFilter(event.target.value)}>
+                    <option value="all">All cap sizes</option>
+                    <option value="large">Large Cap</option>
+                    <option value="mid">Mid Cap</option>
+                    <option value="small">Small Cap</option>
+                  </select>
+                  <select value={industryOutlookFilter} onChange={(event) => setIndustryOutlookFilter(event.target.value)}>
+                    <option value="all">All outlooks</option>
+                    <option value="Positive">Positive</option>
+                    <option value="Neutral">Neutral</option>
+                    <option value="Negative">Negative</option>
+                  </select>
+                  <select value={industryMarketCapFilter} onChange={(event) => setIndustryMarketCapFilter(event.target.value)}>
+                    <option value="all">All market cap ranges</option>
+                    <option value="above_100k">₹1 lakh cr+</option>
+                    <option value="20k_100k">₹20k–₹1 lakh cr</option>
+                    <option value="2k_20k">₹2k–₹20k cr</option>
+                    <option value="below_2k">Below ₹2k cr</option>
+                  </select>
+                  <span className="filter-count">{visibleIndustries.length} industries shown</span>
+                </div>
+
+                <div className="page-stack">
+                  {visibleIndustries.map((industry) => {
+                    const companies = industryCompanies(industry.id);
+                    const isExpanded = expandedIndustry === industry.id || industryFilter === industry.id;
+                    return (
+                      <div className="panel" key={industry.id} style={{ padding: 14 }}>
+                        <div className="lt-industry-head">
+                          <div>
+                            <span className="eyebrow">
+                              Industry #{industry.rank} · Selection score {industry.selection_score}/100 · Outlook {industry.outlook}
+                            </span>
+                            <h3 style={{ margin: "4px 0" }}>{industry.name}</h3>
+                            <p className="small-muted">{industry.description}</p>
+                            <div className="admin-chip-wrap">
+                              {Object.entries(industry.evaluation_factors || {}).map(([key, value]) => (
+                                <span className="admin-chip" key={key}>
+                                  {key.replace(/_/g, " ")}: {value}/100
+                                </span>
+                              ))}
+                            </div>
+                            {industry.ai_rationale ? (
+                              <p className="small-muted" style={{ marginTop: 8 }}>
+                                <strong>AI industry view ({industry.analysis_provider}):</strong> {industry.ai_rationale}
+                              </p>
+                            ) : null}
+                            <div className="lt-industry-drivers">
+                              <small><strong>Policy:</strong> {industry.policy_drivers.join("; ") || "—"}</small>
+                              <small><strong>Growth:</strong> {industry.growth_drivers.join("; ") || "—"}</small>
+                              <small><strong>Risks:</strong> {industry.risks.join("; ") || "—"}</small>
+                            </div>
+                          </div>
+                          <button
+                            className="button secondary small"
+                            type="button"
+                            onClick={() => setExpandedIndustry(isExpanded ? null : industry.id)}
+                          >
+                            {isExpanded ? "Collapse" : `View top ${industry.company_count} companies`}
+                          </button>
+                        </div>
+                        {isExpanded ? (
+                          companies.length ? (
+                            <div className="lt-industry-grid">
+                              {companies.map((company) => (
+                                <article className="lt-company-card" key={`${industry.id}-${company.symbol}`}>
+                                  <div className="lt-company-head">
+                                    <div>
+                                      <span className="badge tone-slate">#{company.rank}</span>{" "}
+                                      <Link className="stock-link" to={`/stock/${company.symbol}?exchange=${company.exchange}`}>
+                                        {company.symbol} <ArrowRight size={12} />
+                                      </Link>
+                                      <div><strong>{company.company_name}</strong></div>
+                                      <small className="cell-sub">{company.sector || "Sector unavailable"} · {company.industry || "Industry unavailable"}</small>
+                                    </div>
+                                    <div className="row-gap" style={{ justifyContent: "flex-end", flexWrap: "wrap" }}>
+                                      <span className="badge tone-blue">{capLabel(company.cap_classification)}</span>
+                                      <span className={`badge tone-${outlookTone(company.long_term_outlook)}`}>{company.long_term_outlook}</span>
+                                      <span className="badge tone-slate">Provider data + AI/rule view</span>
+                                    </div>
+                                  </div>
+                                  <div className="lt-company-metrics">
+                                    <div><span>Market cap</span><strong>{formatMarketCap(company.market_cap_crore)}</strong></div>
+                                    <div><span>Current price</span><strong>{formatCurrency(company.current_price)}</strong></div>
+                                    <div><span>Revenue growth</span><strong>{growth(company.revenue_growth)}</strong></div>
+                                    <div><span>EBITDA growth</span><strong>{growth(company.ebitda_growth)}</strong></div>
+                                    <div><span>ROE</span><strong>{pct(company.roe)}</strong></div>
+                                    <div><span>ROCE</span><strong>{pct(company.roce)}</strong></div>
+                                    <div><span>Debt / equity</span><strong>{company.debt_to_equity === null ? "—" : `${company.debt_to_equity.toFixed(2)}x`}</strong></div>
+                                    <div><span>Fundamental score</span><strong>{company.fundamental_score === null ? "—" : company.fundamental_score.toFixed(1)}</strong></div>
+                                  </div>
+                                  <div className="lt-company-sections">
+                                    <p><strong>Business overview (thematic):</strong> {company.business_overview}</p>
+                                    <p><strong>Profitability &amp; financial strength (provider data):</strong> {company.profitability_financial_strength}</p>
+                                    <p><strong>Competitive advantage / market position (AI/rule-based view):</strong> {company.competitive_advantage}</p>
+                                    <p><strong>Future growth opportunities (AI/rule-based view):</strong> {company.future_growth_opportunities}</p>
+                                    <p><strong>Key business risks:</strong> {(company.key_business_risks || []).join("; ") || "Review filings and risk disclosures."}</p>
+                                    <p><strong>Long-term outlook:</strong> {company.long_term_outlook} — {company.outlook_note}</p>
+                                  </div>
+                                  <div className="lt-company-foot">
+                                    <span>Period: {company.period || "—"}</span>
+                                    <span>Source: {company.fundamentals_source || company.source || "Unavailable"}</span>
+                                    <span>Quote: {company.quote_source || "Unavailable"} ({company.quote_data_type || "unknown"})</span>
+                                    <span>Data coverage: {company.data_coverage_pct?.toFixed(0) ?? 0}%</span>
+                                    {!company.eligible ? <span className="badge tone-amber">Insufficient verified data</span> : null}
+                                    {company.issues?.length ? <span>{company.issues.join(" ")}</span> : null}
+                                  </div>
+                                </article>
+                              ))}
+                            </div>
+                          ) : (
+                            <EmptyState
+                              title="No companies match the filters"
+                              detail="Clear the cap, outlook or market-cap filter to see this industry's top companies."
+                            />
+                          )
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="panel" style={{ padding: 12, marginTop: 12 }}>
+                  <h3>Methodology & data honesty</h3>
+                  <p className="small-muted">{industryData.methodology}</p>
+                  <p className="small-muted"><strong>Financial data vs AI-generated analysis:</strong> {industryData.analysis_disclosure}</p>
+                  <ul className="tight-list">
+                    {industryData.data_status.notes.map((note) => <li key={note}>{note}</li>)}
+                  </ul>
+                  <p className="tiny">{industryData.disclaimer}</p>
+                </div>
               </>
             ) : null}
           </section>
